@@ -12,6 +12,7 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Problem: Server components read data with the anon client, not per user.
 - Evidence: Legacy P7; severity Low; discovery-era Planned: techstack-migration (out of scope for `infrastructure`, its plan section 7); preserved from docs/programs/security-hotfix/problems.md at baseline ddcefd0 (discovery 2026-10-21; later discoveries retain their dates above).
 - Direction: Handle in techstack-migration, outside infrastructure (its historical plan section 7); H2-1 fixed only the learn/quiz/layout paths. TM-U5 moved the `/learn` layout, lesson and quiz page reads and the finish page's gate to the API (CP3, local); the course detail, home and reviews reads moved in TM-U4.
+- Update (2026-12-08, TM-U13 CP3, local): the `/learn` layout and lesson page read the caller's progress through the API (`lib/learn.server.ts`), and the enrollment, progress writes, course page state and profile dashboard go through server actions that call the API (`app/action/enroll.ts`, `progress.ts`, `my-courses.ts`).
 - Exit condition: Remaining server reads use the intended caller context under the migration contract.
 
 ### TM-P2: Auth flow migration follow-up
@@ -132,6 +133,7 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Problem: `LearnClient` shows its skeleton until its browser-side `getUser()` and progress reads finish; when `getUser()` returns no user it returns without clearing `loading`, and a stalled browser read has no timeout, so the learner sees a skeleton with no message or retry.
 - Evidence: in Main's production smoke check on 2026-11-28 (TM-U5), the first load of `/learn/html-css/html-intro` at 375 px stayed on the skeleton for over 10 seconds with two `net::ERR_CONNECTION_CLOSED` console errors; a reload rendered it. `app/components/LearnClient.tsx:52-105` (the `if (!user) return;` branch). The server reads TM-U5 moved were not involved: the page's API read had already rendered the content props.
 - Direction: when TM-U13 moves the progress reads behind the API, the client check either ends in a visible state (an error with a retry) or moves to the server render.
+- Update (2026-12-08, TM-U13 CP3, local): `LearnClient` no longer reads anything in the browser; the lesson page runs the learning-order check on the server and passes the verdict, so a failed read ends in the unavailable message and a missing session in the server's redirect. The entry closes when TM-U13 merges; the rows are LA6 and T15.
 - Exit condition: a failed or empty client access check ends in a visible state, proven by a row.
 
 ### TM-P20: `enrollments` stays readable by learners through the Data API after TM-U13

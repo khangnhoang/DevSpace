@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookCheck, Loader2 } from "lucide-react";
-import { checkAndSaveProgress } from "@/lib/supabase"; // Đảm bảo hàm này được export từ lib
+import { completeLesson } from "@/app/action/progress";
+import { announceProgressSaved } from "@/lib/progress-events";
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 
 interface Props {
-  userId: string;
   lessonId: number;
   nextLessonSlug: string | null;
   courseSlug: string;
@@ -16,7 +16,6 @@ interface Props {
 }
 
 export default function CompleteLessonBtn({
-  userId,
   lessonId,
   nextLessonSlug,
   courseSlug,
@@ -24,6 +23,8 @@ export default function CompleteLessonBtn({
 }: Props) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
+  // A second press before the state update lands is ignored; the server is repeat-safe anyway.
+  const inFlight = useRef(false);
 
   const fireConfetti = () => {
     const duration = 3 * 1000;
@@ -55,19 +56,20 @@ export default function CompleteLessonBtn({
   };
 
   const handleFinishLesson = async () => {
-    if (!userId) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setIsLoading(true);
 
     try {
-      // Gọi hàm lưu tiến độ
-      const result = await checkAndSaveProgress(userId, lessonId);
+      // The user is the session's: the server action forwards to the API, which checks access to the lesson's course.
+      const result = await completeLesson(lessonId);
 
-      if (result?.error) {
+      if ("error" in result) {
         toast.error("Có lỗi khi lưu tiến độ");
         return;
       }
 
-      if (result?.hasExercise) {
+      if (result.hasExercise) {
         toast.info("Bạn cần hoàn thành bài tập trước!");
         // Redirect sang trang làm bài tập (Quiz)
         // Giả sử đường dẫn quiz của bạn là /learn/[course]/[lesson]/quiz
@@ -76,7 +78,8 @@ export default function CompleteLessonBtn({
         return; // Dừng lại, không chạy logic bên dưới
       }
 
-      if (result?.saved) {
+      if (result.saved) {
+        announceProgressSaved(courseSlug);
         toast.success("Đã hoàn thành bài học!");
         router.refresh();
         if (nextLessonSlug) {
@@ -85,13 +88,14 @@ export default function CompleteLessonBtn({
           fireConfetti();
           setTimeout(() => {
             router.push(`/learn/${courseSlug}/finish`);
-          }, 1500)
+          }, 1500);
         }
       }
     } catch (error) {
       console.error(error);
       toast.error("Lỗi hệ thống");
     } finally {
+      inFlight.current = false;
       setIsLoading(false);
     }
   };

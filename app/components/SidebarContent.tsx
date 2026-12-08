@@ -2,59 +2,44 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import {
-  supabase,
-  getCompletedLessonIds,
-  type Chapter,
-  getLastAccessedLessonId,
-} from "@/lib/supabase";
+import { useEffect, useRef, useState } from "react";
+import { type Chapter } from "@/lib/supabase";
+import { getCourseProgress } from "@/app/action/progress";
+import { listenProgressSaved } from "@/lib/progress-events";
 import { ChevronDown, ChevronRight, Check, FileQuestion } from "lucide-react";
-import { RealtimeChannel } from "@supabase/supabase-js";
 
 type SidebarContentProps = {
   chapters: Chapter[];
   courseSlug: string;
+  // The caller's completed lessons from the layout's server read; null when that read failed, so the outline renders
+  // without marks (TM-U13 AC9).
+  initialCompletedIds: number[] | null;
   onLinkClick?: () => void;
 };
-
-// Component Skeleton (Khung xương loading)
-const SidebarSkeleton = () => (
-  <div className="p-4 space-y-4 animate-pulse w-full">
-    {/* Title Skeleton */}
-    <div className="h-8 bg-gray-300 rounded w-3/4 mb-6"></div>
-
-    {/* List Skeleton */}
-    {[1, 2, 3, 4].map((i) => (
-      <div key={i} className="space-y-2">
-        <div className="h-10 bg-gray-200 rounded w-full"></div>
-        <div className="pl-4 space-y-2">
-          <div className="h-8 bg-gray-100 rounded w-5/6"></div>
-          <div className="h-8 bg-gray-100 rounded w-4/6"></div>
-        </div>
-      </div>
-    ))}
-  </div>
-);
 
 export default function SidebarContent({
   chapters,
   courseSlug,
+  initialCompletedIds,
   onLinkClick,
 }: SidebarContentProps) {
   const pathName = usePathname();
 
-  // State
-  const [completedIds, setCompletedIds] = useState<number[]>([]);
+  // The marks come from the server's render; a refetch replaces them until the layout renders new ones (a
+  // router.refresh()), which take over again.
+  const [fetched, setFetched] = useState<{
+    from: number[] | null;
+    ids: number[];
+  } | null>(null);
+  const completedIds =
+    fetched && fetched.from === initialCompletedIds
+      ? fetched.ids
+      : (initialCompletedIds ?? []);
   const [openChapters, setOpenChapters] = useState<Record<number, boolean>>({});
-  const [, setLastAccessLessonId] = useState<number | null>(
-    null
-  );
   const allLessons = chapters.flatMap((c) => c.lessons || []);
-  const [isLoading, setIsLoading] = useState(true); // Thêm state Loading
 
   const nextLessonIndex = allLessons.findIndex(
-    (lesson) => !completedIds.includes(lesson.id)
+    (lesson) => !completedIds.includes(lesson.id),
   );
 
   const activeLessonId =
@@ -68,73 +53,42 @@ export default function SidebarContent({
     }));
   };
 
+  // No Realtime (TM-U13 AC6): the marks are read again through the server after a completion in this tab or another
+  // one, and when the tab regains focus or visibility. Only the answer of the latest request is applied.
+  const latestRequest = useRef(0);
+  const initialRef = useRef(initialCompletedIds);
   useEffect(() => {
-    let channel: RealtimeChannel;
-    // Two things make a shared topic throw on `.on()` after `subscribe()`, because supabase.channel() returns the
-    // existing channel for a topic: cleanup can run before the awaits finish, while `channel` is still unset (a
-    // leaked channel), and the layout keeps the desktop sidebar mounted while the mobile menu mounts a second one.
-    // So skip creating the channel after cleanup, and give each run its own topic so cleanup removes only its own.
-    let cancelled = false;
-
-    const initDataAndRealtime = async () => {
+    initialRef.current = initialCompletedIds;
+  }, [initialCompletedIds]);
+  useEffect(() => {
+    const refetch = async () => {
+      const request = ++latestRequest.current;
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-
-        if (!user) return;
-
-        // 1. Hàm lấy dữ liệu (Tách ra để tái sử dụng)
-        const fetchProgress = async () => {
-          const [completed, lastId] = await Promise.all([
-            getCompletedLessonIds(user.id),
-            getLastAccessedLessonId(user.id, courseSlug),
-          ]);
-
-          setCompletedIds(completed);
-          if (lastId) setLastAccessLessonId(lastId);
-        };
-
-        // Gọi lần đầu
-        await fetchProgress();
-        setIsLoading(false); // Tắt loading sau khi fetch xong
-        if (cancelled) return;
-
-        // 2. Đăng ký Realtime (Lắng nghe bảng user_progress)
-        channel = supabase
-          .channel(`sidebar_progress_tracking:${crypto.randomUUID()}`)
-          .on(
-            "postgres_changes",
-            {
-              event: "*", // Nghe mọi sự kiện (INSERT, DELETE...)
-              schema: "public",
-              table: "user_progress",
-              filter: `user_id=eq.${user.id}`, // Chỉ nghe của user hiện tại
-            },
-            () => {
-              // Khi có thay đổi -> Gọi lại hàm fetchProgress để cập nhật UI
-              console.log("Detect change, refreshing sidebar...");
-              fetchProgress();
-            }
-          )
-          .subscribe();
-      } catch (error) {
-        console.error("Lỗi khởi tạo sidebar:", error);
-        setIsLoading(false);
+        const result = await getCourseProgress(courseSlug);
+        if (request !== latestRequest.current || "error" in result) return;
+        setFetched({
+          from: initialRef.current,
+          ids: result.completedLessonIds,
+        });
+      } catch {
+        // A failed refetch keeps the marks the sidebar has.
       }
     };
-
-    initDataAndRealtime();
-
-    // Cleanup khi unmount
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refetch();
+    };
+    const onFocus = () => void refetch();
+    const stop = listenProgressSaved(courseSlug, () => void refetch());
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
     return () => {
-      cancelled = true;
-      if (channel) supabase.removeChannel(channel);
+      stop();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      // An answer that arrives after cleanup is ignored.
+      latestRequest.current += 1;
     };
   }, [courseSlug]);
-
-  // Render Skeleton nếu đang loading
-  if (isLoading) return <SidebarSkeleton />;
 
   return (
     <div className="flex flex-col bg-gray-100 w-full rounded-xl overflow-hidden h-full">

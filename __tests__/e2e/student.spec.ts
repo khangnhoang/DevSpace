@@ -18,7 +18,19 @@
 //   [T12] persistence, redirect: the complete button sends the student to the quiz and saves nothing
 //   [T13] persistence: a full quiz saves the progress
 //   [T14] persistence, redirect: the last lesson is saved and the finish page opens
+//   TM-U13 (enrollment and progress through the API; T7 and T12 to T14 also assert AC10: no browser request to
+//   either table or to a TM-U13 route and no socket):
+//   [T15] redirect, permission: the learning order sends the student back from a lesson they have not reached, and
+//       that lesson's content is not in the page they were sent (AC5)
+//   [T16] persistence: a completion in one tab marks the sidebar of another open tab, and progress saved elsewhere
+//       marks it when the tab regains focus (AC6)
+//   [T17] persistence, redirect: "Tiếp tục học" reads the destination when pressed (AC7)
+//   [T18] failure: a failed lesson completion shows its toast, stays on the lesson and saves nothing (AC9)
+//   [T19] failure: a failed quiz completion keeps the last question, and a second press saves and moves on (AC9)
+//   [T20] failure: a failed dashboard read shows the message instead of an empty list (AC9)
+//   [T21] failure: a failed continue read shows the course page's retry state (AC9)
 import type { Locator, Page } from "@playwright/test";
+import { E2E_ORIGIN } from "../helpers/e2e-env";
 import { authFile } from "./accounts";
 import {
   backgroundOf,
@@ -30,19 +42,28 @@ import {
   recordMutations,
 } from "./confirm-dialog";
 import { expect, test } from "./fixtures";
+import { watchLearningRequests } from "./learning-requests";
 import { observeSession } from "./session-diagnostics";
 import {
   commentContent,
   commentDeletedAt,
+  addStudentProgress,
   createCommentFixture,
   createCompletedStudentCourseFixture,
   createLearningCourseFixture,
+  createTwoLessonCourseFixture,
   createStudentCourseFixtures,
   studentProgressOf,
 } from "./service-role";
 
 // The student is enrolled in the paid course with an approved payment.
 test.use({ storageState: authFile("student") });
+
+// The e2e API fails one route for a caller with this cookie (backend/e2e/main.ts); Next forwards it with the session.
+const fault = (target: Page, value: string) =>
+  target
+    .context()
+    .addCookies([{ name: "e2e-learn-fault", value, url: E2E_ORIGIN }]);
 
 test("[T1] reads a lesson of the course they are enrolled in", async ({
   page,
@@ -244,6 +265,7 @@ test("[T6] the transaction history filter is labelled, filters by status from mo
 test("[T7] the course the student is on is a featured card that leads back to the next unfinished lesson", async ({
   page,
 }) => {
+  const browserRequests = watchLearningRequests(page.context());
   await page.goto("/profile");
   const card = page
     .getByRole("article")
@@ -275,6 +297,7 @@ test("[T7] the course the student is on is a featured card that leads back to th
   await expect(
     page.getByText("Viết hàm với function và lặp bằng for."),
   ).toBeVisible();
+  expect(browserRequests()).toEqual([]);
 });
 
 test("[T8] with more than four courses the featured card and three rows show first, newest enrollment first, and the rest expand and collapse in place", async ({
@@ -463,6 +486,7 @@ test.describe("lesson completion", () => {
     page,
   }) => {
     const fixture = await createLearningCourseFixture(2);
+    const browserRequests = watchLearningRequests(page.context());
     await page.goto(`/learn/${fixture.slug}/${fixture.lessonSlug}`);
 
     await page.getByRole("button", { name: COMPLETE }).click();
@@ -475,12 +499,14 @@ test.describe("lesson completion", () => {
     );
     await expect(page.getByText("Câu 1 / 2")).toBeVisible();
     expect(await studentProgressOf(fixture.lessonId)).toBe(0);
+    expect(browserRequests()).toEqual([]);
   });
 
   test("[T13] answering every question of a lesson quiz shows the completion screen without the answer buttons and saves the progress", async ({
     page,
   }) => {
     const fixture = await createLearningCourseFixture(2);
+    const browserRequests = watchLearningRequests(page.context());
     await page.goto(`/learn/${fixture.slug}/${fixture.lessonSlug}/quiz`);
 
     for (const [index, question] of fixture.questions.entries()) {
@@ -507,12 +533,14 @@ test.describe("lesson completion", () => {
       page.getByText(fixture.questions.at(-1)!.options[0], { exact: true }),
     ).toHaveCount(0);
     await expect.poll(() => studentProgressOf(fixture.lessonId)).toBe(1);
+    expect(browserRequests()).toEqual([]);
   });
 
   test("[T14] completing the last lesson of a course without exercises saves the progress and reaches the finish page", async ({
     page,
   }) => {
     const fixture = await createLearningCourseFixture(0);
+    const browserRequests = watchLearningRequests(page.context());
     await page.goto(`/learn/${fixture.slug}/${fixture.lessonSlug}`);
 
     await page.getByRole("button", { name: COMPLETE }).click();
@@ -526,5 +554,196 @@ test.describe("lesson completion", () => {
       }),
     ).toBeVisible();
     expect(await studentProgressOf(fixture.lessonId)).toBe(1);
+    expect(browserRequests()).toEqual([]);
+  });
+
+  for (const kind of ["500", "malformed"]) {
+    test(`[T18] a lesson completion answered by ${kind === "500" ? "an API 500" : "a malformed 200"} shows the error toast, stays on the lesson and saves nothing`, async ({
+      page,
+    }) => {
+      const fixture = await createLearningCourseFixture(0);
+      const lessonUrl = `/learn/${fixture.slug}/${fixture.lessonSlug}`;
+      await fault(page, `progress-write.${kind}`);
+      await page.goto(lessonUrl);
+
+      await page.getByRole("button", { name: COMPLETE }).click();
+
+      await expect(page.getByText("Có lỗi khi lưu tiến độ")).toBeVisible();
+      await expect(page.getByText("Đã hoàn thành bài học!")).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`${lessonUrl}$`));
+      expect(await studentProgressOf(fixture.lessonId)).toBe(0);
+    });
+  }
+
+  test("[T19] a failed quiz completion keeps the last question and its button, and a second press saves and shows the completion", async ({
+    page,
+  }) => {
+    const fixture = await createLearningCourseFixture(1);
+    const quizUrl = `/learn/${fixture.slug}/${fixture.lessonSlug}/quiz`;
+    await fault(page, "progress-write.500");
+    await page.goto(quizUrl);
+    const [question] = fixture.questions;
+    await page
+      .getByText(question.options[question.correct], { exact: true })
+      .click();
+    await page.getByRole("button", { name: "Kiểm tra" }).click();
+    const finish = page.getByRole("button", { name: "Hoàn thành bài học" });
+    await finish.click();
+
+    await expect(page.getByText("Có lỗi khi lưu tiến độ")).toBeVisible();
+    await expect(page.getByText("Xuất sắc!")).toHaveCount(0);
+    await expect(page.getByText(question.question)).toBeVisible();
+    await expect(finish).toBeEnabled();
+    await expect(page).toHaveURL(new RegExp(`${quizUrl}$`));
+    expect(await studentProgressOf(fixture.lessonId)).toBe(0);
+
+    await page.context().clearCookies({ name: "e2e-learn-fault" });
+    await finish.click();
+    await expect(page.getByText("Xuất sắc!")).toBeVisible();
+    await expect.poll(() => studentProgressOf(fixture.lessonId)).toBe(1);
+  });
+});
+
+// TM-U13: each row owns a two-lesson course the student is enrolled in with no progress, so the learning order
+// allows only the first lesson and every mark or destination comes from the row's own writes.
+test.describe("learning order, sidebar marks and continue (TM-U13)", () => {
+  const COMPLETE = /Đến bài sau/;
+  const sidebarMark = (target: Page, courseSlug: string, lessonSlug: string) =>
+    target
+      .locator("div.lg\\:block")
+      .first()
+      .locator(`a[href="/learn/${courseSlug}/${lessonSlug}"] svg.lucide-check`);
+
+  test("[T15] a lesson the student has not reached sends them to the allowed one with the message, without its content, and opens once the lesson before it is done", async ({
+    page,
+  }) => {
+    const fixture = await createTwoLessonCourseFixture();
+    const browserRequests = watchLearningRequests(page.context());
+    const secondUrl = `/learn/${fixture.slug}/${fixture.second.slug}`;
+
+    const response = await page.goto(secondUrl);
+    expect(
+      await response!.text(),
+      "the server sent the content of a lesson the order check refused",
+    ).not.toContain(fixture.second.content);
+    await expect(
+      page.getByText("Bạn chưa học đến bài này, vui lòng học theo khóa học"),
+    ).toBeVisible();
+    await expect(page).toHaveURL(
+      new RegExp(`/learn/${fixture.slug}/${fixture.first.slug}$`),
+    );
+    await expect(page.getByText(fixture.first.content)).toBeVisible();
+    await expect(page.getByText(fixture.second.content)).toHaveCount(0);
+
+    await addStudentProgress(fixture.first.id);
+    await page.goto(secondUrl);
+    await expect(page.getByText(fixture.second.content)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${secondUrl}$`));
+    // A completed lesson still opens.
+    await page.goto(`/learn/${fixture.slug}/${fixture.first.slug}`);
+    await expect(page.getByText(fixture.first.content)).toBeVisible();
+    expect(browserRequests()).toEqual([]);
+  });
+
+  test("[T16] a completion marks the sidebar of another open tab without a reload, and progress saved elsewhere marks it when the tab regains focus", async ({
+    page,
+  }) => {
+    const fixture = await createTwoLessonCourseFixture();
+    const browserRequests = watchLearningRequests(page.context());
+    const firstUrl = `/learn/${fixture.slug}/${fixture.first.slug}`;
+    const other = await page.context().newPage();
+    await other.goto(firstUrl);
+    await expect(other.getByText(fixture.first.content)).toBeVisible();
+    // Survives only if the tab is not reloaded.
+    await other.evaluate(() => {
+      (window as unknown as { e2eTab: string }).e2eTab = "kept";
+    });
+    await expect(
+      sidebarMark(other, fixture.slug, fixture.first.slug),
+    ).toHaveCount(0);
+
+    await page.goto(firstUrl);
+    await page.getByRole("button", { name: COMPLETE }).click();
+    await expect(page.getByText("Đã hoàn thành bài học!")).toBeVisible();
+    await expect(page).toHaveURL(
+      new RegExp(`/learn/${fixture.slug}/${fixture.second.slug}$`),
+    );
+    await expect(
+      sidebarMark(page, fixture.slug, fixture.first.slug),
+    ).toHaveCount(1);
+
+    await expect(
+      sidebarMark(other, fixture.slug, fixture.first.slug),
+    ).toHaveCount(1);
+    await expect(
+      sidebarMark(other, fixture.slug, fixture.second.slug),
+    ).toHaveCount(0);
+
+    await addStudentProgress(fixture.second.id);
+    await other.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(
+      sidebarMark(other, fixture.slug, fixture.second.slug),
+    ).toHaveCount(1);
+    expect(
+      await other.evaluate(
+        () => (window as unknown as { e2eTab?: string }).e2eTab,
+      ),
+    ).toBe("kept");
+    await expect(other).toHaveURL(new RegExp(`${firstUrl}$`));
+    expect(browserRequests()).toEqual([]);
+  });
+
+  test('[T17] "Tiếp tục học ngay" goes to the lesson after progress saved since the course page opened', async ({
+    page,
+  }) => {
+    const fixture = await createTwoLessonCourseFixture();
+    const browserRequests = watchLearningRequests(page.context());
+    await page.goto(`/course/${fixture.slug}`);
+    const resume = page.getByRole("button", { name: "Tiếp tục học ngay" });
+    await expect(resume).toBeEnabled();
+
+    await addStudentProgress(fixture.first.id);
+    await resume.click();
+    await expect(page).toHaveURL(
+      new RegExp(`/learn/${fixture.slug}/${fixture.second.slug}$`),
+    );
+    await expect(page.getByText(fixture.second.content)).toBeVisible();
+    expect(browserRequests()).toEqual([]);
+  });
+});
+
+test.describe("failed reads of the course page and the profile (TM-U13 AC9)", () => {
+  for (const kind of ["500", "malformed"]) {
+    test(`[T20] a dashboard read answered by ${kind === "500" ? "an API 500" : "a malformed 200"} shows the message instead of an empty course list`, async ({
+      page,
+    }) => {
+      await fault(page, `dashboard.${kind}`);
+      await page.goto("/profile");
+      await expect(
+        page.getByText("Không thể tải khóa học của bạn"),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Bạn chưa tham gia khóa học nào."),
+      ).toHaveCount(0);
+      await expect(page.getByRole("article")).toHaveCount(0);
+    });
+  }
+
+  test("[T21] a failed continue read shows the retry state on the course page and stays there, and the retry brings the button back", async ({
+    page,
+  }) => {
+    await fault(page, "continue.500");
+    await page.goto("/course/javascript-can-ban");
+    await page.getByRole("button", { name: "Tiếp tục học ngay" }).click();
+    await expect(
+      page.getByText("Không thể kiểm tra trạng thái khóa học."),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/course\/javascript-can-ban$/);
+
+    await page.context().clearCookies({ name: "e2e-learn-fault" });
+    await page.getByRole("button", { name: "Thử lại kiểm tra" }).click();
+    await expect(
+      page.getByRole("button", { name: "Tiếp tục học ngay" }),
+    ).toBeEnabled();
   });
 });

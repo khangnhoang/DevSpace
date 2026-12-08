@@ -18,6 +18,7 @@
 //   [F7] persistence: the note is stored once (guard client-only -> NoteManager.test.tsx)
 //   [F8] client-only -> NoteManager.test.tsx (blank note, nothing sent)
 import type { Locator, Page } from "@playwright/test";
+import { E2E_ORIGIN } from "../helpers/e2e-env";
 import { IDS, authFile } from "./accounts";
 import { recordMutations } from "./confirm-dialog";
 import { expect, test } from "./fixtures";
@@ -316,15 +317,13 @@ test.describe("course review form", () => {
   test("retries enrollment lookup without enabling the purchase action on failure", async ({
     page,
   }) => {
-    await page.route(
-      "**/rest/v1/enrollments*",
-      (route) =>
-        route.fulfill({
-          status: 403,
-          json: { message: "Fixture enrollment lookup denied", code: "42501" },
-        }),
-      { times: 1 },
-    );
+    // TM-U13: the enrollment state is read by a server action through the API, so the e2e API's fault cookie fails
+    // that one route, and removing it lets the retry pass.
+    await page
+      .context()
+      .addCookies([
+        { name: "e2e-learn-fault", value: "me.500", url: E2E_ORIGIN },
+      ]);
     await page.goto(COURSE_URL);
     await expect(
       page.getByText("Không thể kiểm tra trạng thái khóa học."),
@@ -332,6 +331,7 @@ test.describe("course review form", () => {
     await expect(
       page.getByRole("button", { name: "Mua khóa học ngay" }),
     ).toHaveCount(0);
+    await page.context().clearCookies({ name: "e2e-learn-fault" });
     await page.getByRole("button", { name: "Thử lại kiểm tra" }).click();
     await expect(
       page.getByRole("button", { name: "Tiếp tục học ngay" }),

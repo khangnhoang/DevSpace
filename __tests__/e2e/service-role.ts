@@ -808,6 +808,66 @@ export async function createLearningCourseFixture(exerciseCount: number) {
   });
   return { ...course, slug, lessonId: lesson.id, lessonSlug, questions };
 }
+// TM-U13: a free course the seed student is enrolled in, with one chapter and two lessons without exercises and no
+// progress, so the learning order allows only the first lesson. The progress of both lessons is reserved before any
+// write, and the scope deletes it with the lessons, chapter and enrollment before the course.
+export async function createTwoLessonCourseFixture() {
+  const slug = `e2e-order-${scope().tag}`;
+  const course = await createFixture("courses", "name", "E2E Khóa học thứ tự", {
+    slug,
+    description: "E2E fixture",
+    price: 0,
+  });
+  await scope().reserve("enrollments", {
+    user_id: IDS.student,
+    course_id: course.id,
+  });
+  must(
+    await serviceRole()
+      .from("enrollments")
+      .insert({ user_id: IDS.student, course_id: course.id })
+      .select("id"),
+  );
+  const chapter = await createFixture(
+    "chapters",
+    "title",
+    "E2E Chương thứ tự",
+    { course_id: course.id, order_index: 1 },
+  );
+  const lessons = [];
+  for (const [index, name] of ["một", "hai"].entries()) {
+    const lessonSlug = `e2e-order-${index + 1}-${scope().tag}`;
+    const content = `Nội dung E2E bài ${name}.`;
+    const lesson = await createFixture("lessons", "title", `E2E Bài ${name}`, {
+      course_id: course.id,
+      chapter_id: chapter.id,
+      slug: lessonSlug,
+      order_index: index + 1,
+      content,
+    });
+    await scope().reserve("user_progress", {
+      user_id: IDS.student,
+      lesson_id: lesson.id,
+    });
+    lessons.push({
+      id: lesson.id,
+      title: lesson.label,
+      slug: lessonSlug,
+      content,
+    });
+  }
+  const [first, second] = lessons;
+  return { ...course, slug, first, second };
+}
+// Progress the seed student saves elsewhere (another device), on a lesson whose progress the scope already reserved.
+export async function addStudentProgress(lessonId: number) {
+  must(
+    await serviceRole()
+      .from("user_progress")
+      .insert({ user_id: IDS.student, lesson_id: lessonId })
+      .select("id"),
+  );
+}
 export async function studentProgressOf(lessonId: number): Promise<number> {
   return must(
     await serviceRole()

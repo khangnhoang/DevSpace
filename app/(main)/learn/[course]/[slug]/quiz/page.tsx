@@ -25,7 +25,7 @@ export default async function QuizPage({ params }: Props) {
     return <LessonUnavailable />;
   }
   if (read.status !== "ok") return <LessonUnavailable />;
-  const { lesson, user } = read.data;
+  const { lesson } = read.data;
 
   // 2. Bài tập: the lesson id comes from the API's answer, the read stays with the caller's session until TM-U15.
   const supabase = await createSupabaseServerClient();
@@ -102,7 +102,7 @@ export default async function QuizPage({ params }: Props) {
         <Quiz
           questions={quizQuestions}
           lessonId={lesson.id}
-          userId={user.id}
+          courseSlug={course}
           nextLessonPath={nextLessonPath}
         />
       </div>

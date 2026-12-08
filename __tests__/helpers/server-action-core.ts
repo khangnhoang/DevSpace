@@ -16,6 +16,12 @@ const WORKER_URLS: Record<string, string> = {
   "app/admin/transactions/page": "/admin/transactions",
   "app/admin/users/page": "/admin/users",
   "app/admin/lessons/page": "/admin/lessons",
+  // TM-U13: the progress actions (lesson page, quiz page, the sidebar of the learn layout) and the dashboard action.
+  "app/(main)/learn/[course]/[slug]/page":
+    "/learn/javascript-can-ban/bien-va-kieu-du-lieu",
+  "app/(main)/learn/[course]/[slug]/quiz/page":
+    "/learn/javascript-can-ban/bien-va-kieu-du-lieu/quiz",
+  "app/(main)/profile/page": "/profile",
   // The test-only fixture page (page.e2e.tsx), which exists in the e2e build only (TM-U3 AC20).
   "app/e2e-fixture/page": "/e2e-fixture",
 };

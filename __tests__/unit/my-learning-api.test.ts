@@ -1,0 +1,154 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  callApi,
+  completionResult,
+  courseStateResult,
+  dashboardAnswer,
+  enrollAnswer,
+  enrollResult,
+  learningOrderRedirect,
+  progressAnswer,
+  progressWriteAnswer,
+} from "@/lib/my-learning-api";
+
+const answer = (status: number, body?: unknown) => async () =>
+  body === undefined
+    ? new Response(null, { status })
+    : Response.json(body, { status });
+
+describe("callApi (TM-U13 G3)", () => {
+  it("parses the route's success status and refuses by the API's own codes", async () => {
+    expect(
+      await callApi(
+        "r",
+        answer(201, { slug: "s", extra: 1 }),
+        enrollAnswer,
+        201,
+      ),
+    ).toEqual({ status: "ok", data: { slug: "s" } });
+    for (const code of [400, 401, 403, 404, 409])
+      expect(await callApi("r", answer(code), enrollAnswer, 201)).toEqual({
+        status: "refused",
+        code,
+      });
+  });
+
+  it("treats a 5xx, another success status, a redirect, a wrong shape, a body that is no JSON and a rejected call as unavailable", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cases: (() => Promise<Response>)[] = [
+      answer(500, { message: "x" }),
+      answer(200, { slug: "s" }),
+      answer(302),
+      answer(201, { unexpected: true }),
+      async () => new Response("not json", { status: 201 }),
+      async () => {
+        throw new TypeError("fetch failed");
+      },
+    ];
+    for (const call of cases)
+      expect(await callApi("r", call, enrollAnswer, 201)).toEqual({
+        status: "unavailable",
+      });
+    // The log holds the route and a status or an error type, never a body.
+    for (const [first, second] of error.mock.calls)
+      expect(`${first} ${second ?? ""}`).not.toMatch(/unexpected|not json|"x"/);
+    error.mockRestore();
+  });
+
+  it("passes a thrown error to the rethrow hook before mapping it", async () => {
+    const rethrow = vi.fn();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const thrown = new Error("signal");
+    await callApi(
+      "r",
+      async () => {
+        throw thrown;
+      },
+      enrollAnswer,
+      201,
+      rethrow,
+    );
+    expect(rethrow).toHaveBeenCalledWith(thrown);
+  });
+});
+
+describe("the result shapes", () => {
+  it("enrollCourse keeps its messages", () => {
+    expect(enrollResult({ status: "ok", data: { slug: "s" } })).toEqual({
+      success: true,
+      slug: "s",
+    });
+    const refused = (code: 400 | 401 | 403 | 404 | 409) =>
+      enrollResult({ status: "refused", code });
+    expect(refused(401)).toEqual({ error: "Bạn chưa đăng nhập" });
+    expect(refused(403)).toEqual({
+      error: "Khóa học có phí, vui lòng thanh toán để đăng ký",
+    });
+    expect(refused(404)).toEqual({ error: "Khóa học không tồn tại" });
+    expect(refused(409)).toEqual({ error: "Bạn đã đăng ký khóa học này." });
+    expect(refused(400)).toEqual({ error: "Dữ liệu không hợp lệ." });
+    expect(enrollResult({ status: "unavailable" })).toEqual({
+      error: "Không thể đăng ký khóa học. Vui lòng thử lại.",
+    });
+  });
+
+  it("a completion is its answer or an error, never a guessed save", () => {
+    expect(
+      completionResult({
+        status: "ok",
+        data: { saved: true, hasExercise: false },
+      }),
+    ).toEqual({ saved: true, hasExercise: false });
+    expect(completionResult({ status: "refused", code: 401 })).toEqual({
+      error: "Bạn chưa đăng nhập",
+    });
+    for (const code of [403, 404, 409] as const)
+      expect(completionResult({ status: "refused", code })).toHaveProperty(
+        "error",
+      );
+    expect(completionResult({ status: "unavailable" })).toHaveProperty("error");
+  });
+
+  it("the course state reads 401 as not signed in and anything else as a failure", () => {
+    expect(
+      courseStateResult({ status: "ok", data: { enrolled: true } }),
+    ).toEqual({ enrolled: true });
+    expect(courseStateResult({ status: "refused", code: 401 })).toEqual({
+      enrolled: false,
+    });
+    expect(courseStateResult({ status: "refused", code: 403 })).toHaveProperty(
+      "error",
+    );
+    expect(courseStateResult({ status: "unavailable" })).toHaveProperty(
+      "error",
+    );
+  });
+
+  it("the schemas refuse a success body of the wrong shape", () => {
+    expect(progressWriteAnswer.safeParse({ saved: "yes" }).success).toBe(false);
+    expect(
+      progressAnswer.safeParse({ completedLessonIds: [1], allowedLesson: {} })
+        .success,
+    ).toBe(false);
+    expect(dashboardAnswer.safeParse({ courses: [] }).success).toBe(false);
+  });
+});
+
+describe("learningOrderRedirect (TM-U13 AC5)", () => {
+  const progress = (completed: number[], allowed: number | null) => ({
+    completedLessonIds: completed,
+    allowedLesson:
+      allowed === null ? null : { id: allowed, slug: `l${allowed}` },
+  });
+
+  it("opens the allowed lesson and a completed one, and sends a lesson not reached to the allowed one", () => {
+    expect(learningOrderRedirect(progress([1], 2), 2, false)).toBeNull();
+    expect(learningOrderRedirect(progress([1], 2), 1, false)).toBeNull();
+    expect(learningOrderRedirect(progress([1], 2), 3, false)).toBe("l2");
+  });
+
+  it("opens every lesson for an admin and when there is no allowed lesson", () => {
+    expect(learningOrderRedirect(progress([], 2), 3, true)).toBeNull();
+    expect(learningOrderRedirect(progress([], null), 3, false)).toBeNull();
+  });
+});

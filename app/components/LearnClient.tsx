@@ -1,12 +1,6 @@
 // app/components/LearnClient.tsx
 "use client";
-import {
-  supabase,
-  type Lessons,
-  type Chapter,
-  getLastAccessedLessonId,
-  getCompletedLessonIds,
-} from "@/lib/supabase";
+import { type Lessons, type Chapter } from "@/lib/supabase";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -18,7 +12,6 @@ import {
   type PrevLesson,
   type NextLesson,
 } from "../(main)/learn/[course]/[slug]/page";
-import { User } from "@supabase/supabase-js";
 import { Code, MessageSquareText } from "lucide-react";
 import LessonComments from "./LessonComments";
 
@@ -30,7 +23,10 @@ interface Props {
   nextLesson: NextLesson;
   prevLesson: PrevLesson;
   videoId: string | null;
-  isAdmin: boolean;
+  // The session's user, from the API's answer: the page renders only after the server's verdict (TM-U13 AC10).
+  userId: string;
+  // The allowed lesson's slug when the server's learning-order check refused this one (AC5); its content is not sent.
+  orderRedirect: string | null;
   children: React.ReactNode;
 }
 
@@ -40,82 +36,26 @@ export default function LearnClient({
   nextLesson,
   prevLesson,
   videoId,
-  isAdmin,
+  userId,
+  orderRedirect,
   children,
 }: Props) {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [player, setPlayer] = useState<YouTubePlayer | null>(null);
   const [showComments, setShowComments] = useState(false);
 
   useEffect(() => {
-    let isMounted = true;
-    const checkAccess = async () => {
-      try {
-        // Login / enrollment / admin access is enforced on the server (page.tsx).
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-
-        if (!isMounted) return;
-        if (!user) return;
-
-        // Admins skip the "learn in order" check.
-        if (isAdmin) {
-          setCurrentUser(user);
-          setLoading(false);
-          return;
-        }
-
-        const [completedIds, allowedLessonId] = await Promise.all([
-          getCompletedLessonIds(user.id),
-          getLastAccessedLessonId(user.id, course),
-        ]);
-
-        const isCompleted = completedIds.includes(lesson.id);
-        const isAllowed = isCompleted || lesson.id === allowedLessonId;
-
-        if (!isAllowed && allowedLessonId) {
-          toast.error("Bạn chưa học đến bài này, vui lòng học theo khóa học");
-
-          const { data: allowedLessonData } = await supabase
-            .from("lessons")
-            .select("slug")
-            .eq("id", allowedLessonId)
-            .maybeSingle();
-
-          if (allowedLessonData) {
-            router.replace(`/learn/${course}/${allowedLessonData.slug}`);
-          }
-          return;
-        }
-
-        setCurrentUser(user);
-        setLoading(false);
-      } catch (error) {
-        console.error(error);
-        if (isMounted) {
-          toast.error("Có lỗi xảy ra");
-          router.push("/");
-        }
-      }
-    };
-
-    checkAccess();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [router, course, lesson.id, isAdmin]);
+    if (!orderRedirect) return;
+    toast.error("Bạn chưa học đến bài này, vui lòng học theo khóa học");
+    router.replace(`/learn/${course}/${orderRedirect}`);
+  }, [router, course, orderRedirect]);
 
   const onPlayerReady = (event: YouTubeEvent) => {
     setPlayer(event.target);
   };
 
-  // Trong LearnClient.tsx
-
-  if (loading) {
+  // Shown while the browser moves to the allowed lesson.
+  if (orderRedirect) {
     return (
       <div className="md:p-8 min-h-screen p-4 w-full bg-gray-50 lg:w-3/4 mx-auto pt-16">
         {/* 1. Breadcrumb giả */}
@@ -147,10 +87,6 @@ export default function LearnClient({
         </div>
       </div>
     );
-  }
-
-  if (!currentUser) {
-    return null;
   }
 
   return (
@@ -192,11 +128,7 @@ export default function LearnClient({
             </Link>
 
             {/* Nút Ghi chú cũ */}
-            <NoteManager
-              userId={currentUser.id}
-              lessonId={lesson.id}
-              player={player}
-            />
+            <NoteManager userId={userId} lessonId={lesson.id} player={player} />
           </div>
         </div>
 
@@ -238,9 +170,7 @@ export default function LearnClient({
             <div />
           )}
 
-          {/* Truyền user.id đã lấy được từ client */}
           <CompleteLessonBtn
-            userId={currentUser.id}
             lessonId={lesson.id}
             nextLessonSlug={nextLesson?.slug || null}
             courseSlug={course}

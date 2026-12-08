@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { saveUserProgress, supabase } from "@/lib/supabase";
+import { completeQuiz } from "@/app/action/progress";
+import { announceProgressSaved } from "@/lib/progress-events";
 import { isCorrectAnswer } from "@/lib/quiz-answer";
 import { Check, ArrowRight, X, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
@@ -16,14 +17,14 @@ export type QuizQuestion = {
 type Props = {
   questions: QuizQuestion[];
   lessonId: number;
-  userId: string | undefined;
+  courseSlug: string;
   nextLessonPath: string | null;
 };
 
 export default function Quiz({
   questions,
   lessonId,
-  userId,
+  courseSlug,
   nextLessonPath,
 }: Props) {
   const router = useRouter();
@@ -32,6 +33,8 @@ export default function Quiz({
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [correct, setIsCorrect] = useState<boolean | null>(null);
   const [isCompleted, setIsCompleted] = useState(false);
+  // Disables the last step's button while the completion is sent, so a second press cannot send it twice.
+  const [isSaving, setIsSaving] = useState(false);
 
   if (!questions || questions.length === 0) {
     return null;
@@ -49,19 +52,25 @@ export default function Quiz({
 
   const handleNextQuestion = async () => {
     if (isLastQuestion) {
-      // Before the first await: the completion screen removes the buttons, so the last step cannot be sent twice.
-      setIsCompleted(true);
-      let currentUserId = userId;
-      if (!currentUserId) {
-        const { data } = await supabase.auth.getUser();
-        currentUserId = data.user?.id;
+      setIsSaving(true);
+      let saved = false;
+      try {
+        // The user is the session's; the server action forwards to the API (TM-U13).
+        const result = await completeQuiz(lessonId);
+        saved = !("error" in result);
+      } catch {
+        saved = false;
+      } finally {
+        setIsSaving(false);
       }
-      if (currentUserId && lessonId) {
-        await saveUserProgress(currentUserId, lessonId);
-      } else {
-        console.log("Lỗi lưu tiến trình");
+      // A failed save keeps the last question and its button, so a second press saves and moves on (TM-U13 AC9).
+      if (!saved) {
+        toast.error("Có lỗi khi lưu tiến độ");
+        return;
       }
 
+      setIsCompleted(true);
+      announceProgressSaved(courseSlug);
       toast("Chúc mừng! Bạn đã hoàn thành tất cả bài tập 🎉");
       router.refresh();
       setTimeout(() => {
@@ -239,6 +248,7 @@ export default function Quiz({
               {correct && (
                 <button
                   onClick={handleNextQuestion}
+                  disabled={isSaving}
                   className="flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold text-white bg-green-600 hover:bg-green-700 shadow-md transition-all animate-in fade-in slide-in-from-right-2"
                 >
                   {isLastQuestion ? "Hoàn thành bài học" : "Câu tiếp theo"}

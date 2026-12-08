@@ -33,6 +33,20 @@ export default function SidebarContent({
   // progress row), so the union is safe: an older answer cannot hide a mark the props carry, and a newer answer is not
   // dropped when the layout renders new props (a router.refresh()) while it is in flight.
   const [fetchedIds, setFetchedIds] = useState<number[] | null>(null);
+  // A refetch answer belongs to the course and the server read it followed: when the course changes (the router can
+  // keep this instance across courses) or the layout's read fails (AC9), it is dropped until the next refetch.
+  const [readContext, setReadContext] = useState({
+    courseSlug,
+    initialCompletedIds,
+  });
+  if (
+    readContext.courseSlug !== courseSlug ||
+    readContext.initialCompletedIds !== initialCompletedIds
+  ) {
+    setReadContext({ courseSlug, initialCompletedIds });
+    if (readContext.courseSlug !== courseSlug || initialCompletedIds === null)
+      setFetchedIds(null);
+  }
   const completedIds = [
     ...new Set([...(initialCompletedIds ?? []), ...(fetchedIds ?? [])]),
   ];
@@ -58,6 +72,10 @@ export default function SidebarContent({
   // one, and when the tab regains focus or visibility. Only the answer of the latest request is applied.
   const latestRequest = useRef(0);
   const lessonIdsRef = useRef(new Set<number>());
+  // An answer still pending when the layout's read fails is dropped too (a course change ends it in the cleanup below).
+  useEffect(() => {
+    if (initialCompletedIds === null) latestRequest.current += 1;
+  }, [initialCompletedIds]);
   useEffect(() => {
     lessonIdsRef.current = new Set(
       chapters.flatMap((chapter) => chapter.lessons ?? []).map((l) => l.id),

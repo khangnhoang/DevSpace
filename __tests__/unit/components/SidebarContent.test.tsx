@@ -180,6 +180,79 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
     await waitFor(() => expect(marked()).toEqual(["Bài hai"]));
   });
 
+  it("[R8] drops the refetched marks when the layout's read then fails, until the next refetch", async () => {
+    getCourseProgress.mockResolvedValue({ completedLessonIds: [11] });
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialCompletedIds={[]}
+      />,
+    );
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
+    await waitFor(() => expect(marked()).toEqual(["Bài một"]));
+
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialCompletedIds={null}
+      />,
+    );
+    expect(marked()).toEqual([]);
+
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
+    await waitFor(() => expect(marked()).toEqual(["Bài một"]));
+  });
+
+  it("[R8] drops an answer still pending when the layout's read fails", async () => {
+    let resolvePending: (value: unknown) => void = () => {};
+    getCourseProgress.mockImplementation(
+      () => new Promise((resolve) => (resolvePending = resolve)),
+    );
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialCompletedIds={[]}
+      />,
+    );
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialCompletedIds={null}
+      />,
+    );
+    await act(async () => resolvePending({ completedLessonIds: [11] }));
+    expect(marked()).toEqual([]);
+  });
+
+  it("[R8] does not carry one course's refetched marks into another course kept in the same instance", async () => {
+    getCourseProgress.mockResolvedValue({ completedLessonIds: [11] });
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialCompletedIds={[]}
+      />,
+    );
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
+    await waitFor(() => expect(marked()).toEqual(["Bài một"]));
+
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="d"
+        initialCompletedIds={[]}
+      />,
+    );
+    // Course D's chapter is not the open path's, so it renders closed.
+    act(() => screen.getByRole("button", { name: /Chương 1/ }).click());
+    expect(marked()).toEqual([]);
+  });
+
   it("reads the marks when mounted with refetchOnMount (the mobile menu opening), and not without it", async () => {
     getCourseProgress.mockResolvedValue({ completedLessonIds: [11, 12] });
     const { unmount } = render(

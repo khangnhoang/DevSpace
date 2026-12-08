@@ -50,7 +50,10 @@ describe("CompleteLessonBtn (TM-U13 AC3, AC9)", () => {
     await press(user);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/learn/c/next"));
     expect(completeLesson).toHaveBeenCalledWith(7);
-    expect(announceProgressSaved).toHaveBeenCalledWith("c");
+    expect(announceProgressSaved).toHaveBeenCalledWith({
+      courseSlug: "c",
+      lessonId: 7,
+    });
     expect(toast.success).toHaveBeenCalledWith("Đã hoàn thành bài học!");
   });
 

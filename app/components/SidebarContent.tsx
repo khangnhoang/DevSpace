@@ -14,6 +14,9 @@ type SidebarContentProps = {
   // The caller's completed lessons from the layout's server read; null when that read failed, so the outline renders
   // without marks (TM-U13 AC9).
   initialCompletedIds: number[] | null;
+  // Reads the marks once when mounted: the mobile sidebar mounts only while its menu is open, after completions it
+  // could not hear, so the layout's marks may be stale by then (TM-U13 AC6). The desktop one renders with the page.
+  refetchOnMount?: boolean;
   onLinkClick?: () => void;
 };
 
@@ -21,6 +24,7 @@ export default function SidebarContent({
   chapters,
   courseSlug,
   initialCompletedIds,
+  refetchOnMount = false,
   onLinkClick,
 }: SidebarContentProps) {
   const pathName = usePathname();
@@ -57,19 +61,25 @@ export default function SidebarContent({
   // one, and when the tab regains focus or visibility. Only the answer of the latest request is applied.
   const latestRequest = useRef(0);
   const initialRef = useRef(initialCompletedIds);
+  const lessonIdsRef = useRef(new Set<number>());
   useEffect(() => {
     initialRef.current = initialCompletedIds;
   }, [initialCompletedIds]);
   useEffect(() => {
+    lessonIdsRef.current = new Set(
+      chapters.flatMap((chapter) => chapter.lessons ?? []).map((l) => l.id),
+    );
+  }, [chapters]);
+  useEffect(() => {
     const refetch = async () => {
       const request = ++latestRequest.current;
+      // The server marks this answer is newer than, taken when it is asked for. The render applies an answer only while
+      // those are still the props, so one asked for before a router.refresh() cannot hide a mark the new props carry.
+      const baseline = initialRef.current;
       try {
         const result = await getCourseProgress(courseSlug);
         if (request !== latestRequest.current || "error" in result) return;
-        setFetched({
-          from: initialRef.current,
-          ids: result.completedLessonIds,
-        });
+        setFetched({ from: baseline, ids: result.completedLessonIds });
       } catch {
         // A failed refetch keeps the marks the sidebar has.
       }
@@ -78,9 +88,17 @@ export default function SidebarContent({
       if (document.visibilityState === "visible") void refetch();
     };
     const onFocus = () => void refetch();
-    const stop = listenProgressSaved(courseSlug, () => void refetch());
+    // A completion of this course, or of a lesson its outline lists under another course (plan section 3).
+    const stop = listenProgressSaved((signal) => {
+      if (
+        signal.courseSlug === courseSlug ||
+        lessonIdsRef.current.has(signal.lessonId)
+      )
+        void refetch();
+    });
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
+    if (refetchOnMount) void refetch();
     return () => {
       stop();
       document.removeEventListener("visibilitychange", onVisible);
@@ -88,7 +106,7 @@ export default function SidebarContent({
       // An answer that arrives after cleanup is ignored.
       latestRequest.current += 1;
     };
-  }, [courseSlug]);
+  }, [courseSlug, refetchOnMount]);
 
   return (
     <div className="flex flex-col bg-gray-100 w-full rounded-xl overflow-hidden h-full">

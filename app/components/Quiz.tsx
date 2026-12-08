@@ -70,7 +70,7 @@ export default function Quiz({
       }
 
       setIsCompleted(true);
-      announceProgressSaved(courseSlug);
+      announceProgressSaved({ courseSlug, lessonId });
       toast("Chúc mừng! Bạn đã hoàn thành tất cả bài tập 🎉");
       router.refresh();
       setTimeout(() => {

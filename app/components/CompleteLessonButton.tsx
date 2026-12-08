@@ -79,7 +79,7 @@ export default function CompleteLessonBtn({
       }
 
       if (result.saved) {
-        announceProgressSaved(courseSlug);
+        announceProgressSaved({ courseSlug, lessonId });
         toast.success("Đã hoàn thành bài học!");
         router.refresh();
         if (nextLessonSlug) {

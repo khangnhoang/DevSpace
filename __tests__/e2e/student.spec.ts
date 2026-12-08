@@ -29,6 +29,7 @@
 //   [T19] failure: a failed quiz completion keeps the last question, and a second press saves and moves on (AC9)
 //   [T20] failure: a failed dashboard read shows the message instead of an empty list (AC9)
 //   [T21] failure: a failed continue read shows the course page's retry state (AC9)
+//   [T22] persistence, layout: at 375px the mobile menu opened after a completion in another tab shows its mark (AC6)
 import type { Locator, Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../helpers/e2e-env";
 import { authFile } from "./accounts";
@@ -691,6 +692,33 @@ test.describe("learning order, sidebar marks and continue (TM-U13)", () => {
     ).toBe("kept");
     await expect(other).toHaveURL(new RegExp(`${firstUrl}$`));
     expect(browserRequests()).toEqual([]);
+  });
+
+  test("[T22] at 375px, the mobile menu opened after a completion in another tab marks that lesson", async ({
+    page,
+  }) => {
+    const fixture = await createTwoLessonCourseFixture();
+    const firstUrl = `/learn/${fixture.slug}/${fixture.first.slug}`;
+    const phone = { width: 375, height: 812 };
+    await page.setViewportSize(phone);
+    await page.goto(firstUrl);
+    await expect(page.getByText(fixture.first.content)).toBeVisible();
+
+    const other = await page.context().newPage();
+    await other.setViewportSize(phone);
+    await other.goto(firstUrl);
+    await other.getByRole("button", { name: COMPLETE }).click();
+    await expect(other.getByText("Đã hoàn thành bài học!")).toBeVisible();
+    await expect.poll(() => studentProgressOf(fixture.first.id)).toBe(1);
+
+    // The mobile list mounts only now, after the completion it could not hear; the layout's marks are older.
+    await page.getByRole("button", { name: "Mục lục" }).click();
+    const menu = page.locator("div.fixed.inset-0");
+    await expect(menu.getByText("Danh sách bài học")).toBeVisible();
+    await expect(
+      menu.locator(`a[href="${firstUrl}"] svg.lucide-check`),
+    ).toHaveCount(1);
+    await expect(page).toHaveURL(new RegExp(`${firstUrl}$`));
   });
 
   test('[T17] "Tiếp tục học ngay" goes to the lesson after progress saved since the course page opened', async ({

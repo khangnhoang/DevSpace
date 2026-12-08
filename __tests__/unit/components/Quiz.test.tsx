@@ -90,7 +90,10 @@ describe("Quiz completion", () => {
     ).not.toBeInTheDocument();
     await waitFor(() => expect(completeQuiz).toHaveBeenCalledTimes(1));
     expect(completeQuiz).toHaveBeenCalledWith(5);
-    expect(announceProgressSaved).toHaveBeenCalledWith("c");
+    expect(announceProgressSaved).toHaveBeenCalledWith({
+      courseSlug: "c",
+      lessonId: 5,
+    });
   });
 
   it("omits the next-lesson note on the last lesson", async () => {
@@ -150,7 +153,10 @@ describe("a failed quiz completion (TM-U13 AC9)", () => {
     );
     expect(await screen.findByText("Xuất sắc!")).toBeInTheDocument();
     expect(completeQuiz).toHaveBeenCalledTimes(2);
-    expect(announceProgressSaved).toHaveBeenCalledWith("c");
+    expect(announceProgressSaved).toHaveBeenCalledWith({
+      courseSlug: "c",
+      lessonId: 5,
+    });
   });
 
   it("a second press while the completion is pending sends nothing", async () => {

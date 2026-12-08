@@ -62,6 +62,7 @@ export default function MobileSidebar({
                 chapters={chapters}
                 courseSlug={courseSlug}
                 initialCompletedIds={initialCompletedIds}
+                refetchOnMount
                 onLinkClick={() => setIsOpen(false)}
               />
             </div>

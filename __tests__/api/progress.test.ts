@@ -6,7 +6,9 @@
 // Subject: GET and POST /api/learn/progress, GET /api/courses/:id/me, GET /api/courses/:id/continue,
 //   GET /api/profile/courses.
 // Data: minted users (a learner, another learner enrolled in the same course with different progress, a user
-//   enrolled nowhere, an admin) and owned fixtures: course P with two ordered chapters, a lesson with an exercise, a
+//   enrolled nowhere, an admin) whose setup state the reads and the refusals depend on and no row changes, and one
+//   writer per write row (a learner enrolled in P, or a second admin) whose state only that row changes, so no row
+//   depends on another's writes or order; owned fixtures: course P with two ordered chapters, a lesson with an exercise, a
 //   lesson filed under another course's chapter and a lesson with no chapter; course Q, whose lessons X and Z are
 //   filed under P's chapters while their course_id is Q; course E with one lesson and no chapter; an empty course; a
 //   paid course. Every enrollment and progress row of a minted user is reserved by user before anything writes it.
@@ -30,6 +32,11 @@ let learner: MintedSession;
 let other: MintedSession;
 let plain: MintedSession;
 let admin: MintedSession;
+// One per write row: each starts with no progress, and only its row writes.
+const writer = {} as Record<
+  "quiz" | "refusedQuiz" | "repeat" | "named" | "sequence" | "admin",
+  MintedSession
+>;
 
 type Fixture = { id: number; slug: string };
 const course = {} as Record<"p" | "q" | "e" | "empty" | "paid", Fixture>;
@@ -145,11 +152,10 @@ beforeAll(async () => {
     "user_progress",
     learner,
     "lesson_id",
-    ids("x", "q1", "l1", "l2", "l3", "y", "z", "r1"),
+    ids("x", "q1", "l2", "z", "r1"),
   );
   await own("user_progress", other, "lesson_id", ids("l1", "l2", "l3"));
   await own("user_progress", plain, "lesson_id", ids("l2"));
-  await own("user_progress", admin, "lesson_id", ids("l2"));
 
   for (const id of [course.p.id, course.e.id])
     await insert("enrollments", { user_id: learner.userId, course_id: id });
@@ -163,6 +169,38 @@ beforeAll(async () => {
     await insert("user_progress", { user_id: learner.userId, lesson_id: id });
   for (const id of [lesson.l1.id, lesson.l2.id])
     await insert("user_progress", { user_id: other.userId, lesson_id: id });
+
+  // The writers: learners enrolled in P with no progress, and an admin enrolled nowhere. Each reserves the progress
+  // rows its row may write.
+  const targets = {
+    quiz: ids("l1"),
+    refusedQuiz: ids("l2"),
+    repeat: ids("l2"),
+    named: ids("l3"),
+    sequence: ids("l1", "l2", "l3", "y"),
+  } as const;
+  for (const [key, lessons] of Object.entries(targets) as [
+    keyof typeof targets,
+    readonly number[],
+  ][]) {
+    writer[key] = await sessions.mint(`progress-writer-${key.toLowerCase()}`);
+    await own("enrollments", writer[key], "course_id", [course.p.id]);
+    await insert("enrollments", {
+      user_id: writer[key].userId,
+      course_id: course.p.id,
+    });
+    await own("user_progress", writer[key], "lesson_id", [...lessons]);
+  }
+  writer.admin = await sessions.mint("progress-writer-admin");
+  await scope.acquire("profiles", writer.admin.userId, ["role"], {
+    role: "user",
+  });
+  const writerPromoted = await scope.db
+    .from("profiles")
+    .update({ role: "admin" })
+    .eq("id", writer.admin.userId);
+  if (writerPromoted.error) throw new Error(writerPromoted.error.message);
+  await own("user_progress", writer.admin, "lesson_id", ids("l2"));
   api = await startApi(apiTestEnv(stack));
 });
 
@@ -221,16 +259,12 @@ async function progressOf(user: MintedSession) {
 
 const ids = (...keys: (keyof typeof lesson)[]) =>
   keys.map((key) => lesson[key].id).sort((a, b) => a - b);
-// A caller's progress after a row added the given lessons to what it had before the row: each write row asserts this
-// delta, so it does not depend on what earlier rows saved.
-const plus = (before: number[], ...keys: (keyof typeof lesson)[]) =>
-  [...new Set([...before, ...ids(...keys)])].sort((a, b) => a - b);
 const pick = (key: keyof typeof lesson) => ({
   id: lesson[key].id,
   slug: lesson[key].slug,
 });
 
-describe("GET /api/learn/progress before any write (AC4 verdicts, N1)", () => {
+describe("GET /api/learn/progress (AC4 verdicts, N1)", () => {
   it("[AC4] the refusals come in the order session (401), course (404), access (403)", async () => {
     await expectRefusal(await get(progressPath(course.p.slug)), 401);
     for (const session of [plain, learner, admin])
@@ -402,8 +436,11 @@ describe("GET /api/profile/courses (N1)", () => {
 });
 
 describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
+  // Each row first asserts that what it targets is in the state the row needs, so a row that ran in another order,
+  // or alone, fails on its precondition instead of passing on someone else's write.
   it("[AC4] no session is 401, a malformed body 400, an unknown lesson 404, and none writes", async () => {
     const before = await progressOf(learner);
+    expect(before, "the learner has not done l2").not.toContain(lesson.l2.id);
     await expectRefusal(
       await write(null, { lessonId: lesson.l2.id, via: "lesson" }),
       401,
@@ -426,6 +463,11 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
 
   it("[AC4] a caller with no access to the lesson's own course is 403 and writes nothing", async () => {
     const before = await progressOf(learner);
+    expect(await progressOf(plain), "the plain user has no progress").toEqual(
+      [],
+    );
+    for (const id of [lesson.r1.id, lesson.z.id])
+      expect(before, "the learner has not done the target").not.toContain(id);
     await expectRefusal(
       await write(plain, { lessonId: lesson.l2.id, via: "lesson" }),
       403,
@@ -444,11 +486,9 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
   });
 
   it("[AC3] completing a lesson that has exercises saves nothing and reports them; the quiz saves it", async () => {
-    const before = await progressOf(learner);
-    expect(before, "l1 is saved only by this row's quiz").not.toContain(
-      lesson.l1.id,
-    );
-    const lessonWrite = await write(learner, {
+    const caller = writer.quiz;
+    expect(await progressOf(caller), "the row's own writer").toEqual([]);
+    const lessonWrite = await write(caller, {
       lessonId: lesson.l1.id,
       via: "lesson",
     });
@@ -457,30 +497,32 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
       saved: false,
       hasExercise: true,
     });
-    expect(await progressOf(learner)).toEqual(before);
+    expect(await progressOf(caller)).toEqual([]);
 
-    const quizWrite = await write(learner, {
+    const quizWrite = await write(caller, {
       lessonId: lesson.l1.id,
       via: "quiz",
     });
     expect(quizWrite.status).toBe(200);
     expect(await quizWrite.json()).toEqual({ saved: true, hasExercise: true });
-    expect(await progressOf(learner)).toEqual(plus(before, "l1"));
+    expect(await progressOf(caller)).toEqual(ids("l1"));
   });
 
   it("[AC3] the quiz path is 409 for a lesson without exercises and writes nothing", async () => {
-    const before = await progressOf(learner);
+    const caller = writer.refusedQuiz;
+    expect(await progressOf(caller), "the row's own writer").toEqual([]);
     await expectRefusal(
-      await write(learner, { lessonId: lesson.l2.id, via: "quiz" }),
+      await write(caller, { lessonId: lesson.l2.id, via: "quiz" }),
       409,
     );
-    expect(await progressOf(learner)).toEqual(before);
+    expect(await progressOf(caller)).toEqual([]);
   });
 
   it("[AC3] [G2] completing a lesson without exercises saves it once, and a repeat is harmless", async () => {
-    const before = await progressOf(learner);
+    const caller = writer.repeat;
+    expect(await progressOf(caller), "the row's own writer").toEqual([]);
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const response = await write(learner, {
+      const response = await write(caller, {
         lessonId: lesson.l2.id,
         via: "lesson",
       });
@@ -490,59 +532,69 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
         hasExercise: false,
       });
     }
-    expect(await progressOf(learner)).toEqual(plus(before, "l2"));
+    expect(await progressOf(caller)).toEqual(ids("l2"));
   });
 
   it("[N2] a body naming another user saves the caller's progress only", async () => {
-    const before = await progressOf(learner);
+    const caller = writer.named;
+    expect(await progressOf(caller), "the row's own writer").toEqual([]);
     const otherBefore = await progressOf(other);
     expect(otherBefore, "the other learner has not done l3").not.toContain(
       lesson.l3.id,
     );
-    const response = await write(learner, {
+    const response = await write(caller, {
       lessonId: lesson.l3.id,
       via: "lesson",
       userId: other.userId,
       user_id: other.userId,
     });
     expect(await response.json()).toEqual({ saved: true, hasExercise: false });
-    expect(await progressOf(learner)).toEqual(plus(before, "l3"));
+    expect(await progressOf(caller)).toEqual(ids("l3"));
     expect(await progressOf(other)).toEqual(otherBefore);
   });
 
   it("[AC4] an admin not enrolled saves their own progress", async () => {
-    const response = await write(admin, {
+    const caller = writer.admin;
+    expect(await progressOf(caller), "the row's own writer").toEqual([]);
+    const response = await write(caller, {
       lessonId: lesson.l2.id,
       via: "lesson",
     });
     expect(await response.json()).toEqual({ saved: true, hasExercise: false });
-    expect(await progressOf(admin)).toEqual(ids("l2"));
+    expect(await progressOf(caller)).toEqual(ids("l2"));
   });
 
   it("[AC4] the progress read follows the writes, and once every lesson is done the allowed lesson is the last one", async () => {
-    // The row's own writes, repeat-safe, so it does not rely on the rows above.
+    // One learner's sequence, written and read by this row alone.
+    const caller = writer.sequence;
+    expect(await progressOf(caller), "the row's own writer").toEqual([]);
+    expect(
+      await (await get(progressPath(course.p.slug), caller)).json(),
+    ).toEqual({ completedLessonIds: [], allowedLesson: pick("l1") });
     for (const body of [
       { lessonId: lesson.l1.id, via: "quiz" },
       { lessonId: lesson.l2.id, via: "lesson" },
       { lessonId: lesson.l3.id, via: "lesson" },
     ])
-      expect((await write(learner, body)).status).toBe(200);
+      expect((await write(caller, body)).status).toBe(200);
     expect(
-      await (await get(progressPath(course.p.slug), learner)).json(),
+      await (await get(progressPath(course.p.slug), caller)).json(),
     ).toEqual({
-      completedLessonIds: ids("l1", "l2", "l3", "x"),
+      completedLessonIds: ids("l1", "l2", "l3"),
       allowedLesson: pick("y"),
     });
-    await write(learner, { lessonId: lesson.y.id, via: "lesson" });
     expect(
-      await (await get(progressPath(course.p.slug), learner)).json(),
+      (await write(caller, { lessonId: lesson.y.id, via: "lesson" })).status,
+    ).toBe(200);
+    expect(
+      await (await get(progressPath(course.p.slug), caller)).json(),
     ).toEqual({
-      completedLessonIds: ids("l1", "l2", "l3", "y", "x"),
+      completedLessonIds: ids("l1", "l2", "l3", "y"),
       allowedLesson: pick("y"),
     });
     // The continue lesson also counts the lesson with no chapter, which comes last.
     expect(
-      await (await get(`/api/courses/${course.p.id}/continue`, learner)).json(),
+      await (await get(`/api/courses/${course.p.id}/continue`, caller)).json(),
     ).toEqual({
       lessonSlug: lesson.loose.slug,
     });

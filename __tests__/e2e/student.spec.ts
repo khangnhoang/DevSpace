@@ -698,6 +698,8 @@ test.describe("learning order, sidebar marks and continue (TM-U13)", () => {
     page,
   }) => {
     const fixture = await createTwoLessonCourseFixture();
+    // Both tabs share the context the watcher follows: the completion and the menu's refetch go through Next only.
+    const browserRequests = watchLearningRequests(page.context());
     const firstUrl = `/learn/${fixture.slug}/${fixture.first.slug}`;
     const phone = { width: 375, height: 812 };
     await page.setViewportSize(phone);
@@ -719,6 +721,7 @@ test.describe("learning order, sidebar marks and continue (TM-U13)", () => {
       menu.locator(`a[href="${firstUrl}"] svg.lucide-check`),
     ).toHaveCount(1);
     await expect(page).toHaveURL(new RegExp(`${firstUrl}$`));
+    expect(browserRequests()).toEqual([]);
   });
 
   test('[T17] "Tiếp tục học ngay" goes to the lesson after progress saved since the course page opened', async ({

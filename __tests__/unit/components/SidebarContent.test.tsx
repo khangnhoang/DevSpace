@@ -217,8 +217,11 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
     await waitFor(() => expect(marked()).toEqual(["Bài hai"]));
   });
 
-  it("[R8] drops the refetched marks when the layout's read then fails, until the next refetch", async () => {
-    getCourseProgress.mockResolvedValue({ completedLessonIds: [11] });
+  it("[R8] drops the refetched marks when the layout's read then fails, and one read follows", async () => {
+    const resolvers: ((value: unknown) => void)[] = [];
+    getCourseProgress.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve)),
+    );
     const { rerender } = render(
       <SidebarContent
         chapters={chapters}
@@ -227,7 +230,8 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
-    await waitFor(() => expect(marked()).toEqual(["Bài một"]));
+    await act(async () => resolvers[0]({ completedLessonIds: [11] }));
+    expect(marked()).toEqual(["Bài một"]);
 
     rerender(
       <SidebarContent
@@ -237,13 +241,17 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       />,
     );
     expect(marked()).toEqual([]);
-
-    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
-    await waitFor(() => expect(marked()).toEqual(["Bài một"]));
+    // A refetch was asked under the previous snapshot, so one read follows the new one and restores the marks.
+    await waitFor(() => expect(getCourseProgress).toHaveBeenCalledTimes(2));
+    await act(async () => resolvers[1]({ completedLessonIds: [11] }));
+    expect(marked()).toEqual(["Bài một"]);
   });
 
   it("drops the refetched marks again when a later layout read fails too", async () => {
-    getCourseProgress.mockResolvedValue({ completedLessonIds: [11] });
+    const resolvers: ((value: unknown) => void)[] = [];
+    getCourseProgress.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve)),
+    );
     const { rerender } = render(
       <SidebarContent
         chapters={chapters}
@@ -252,7 +260,8 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
-    await waitFor(() => expect(marked()).toEqual(["Bài một"]));
+    await act(async () => resolvers[0]({ completedLessonIds: [11] }));
+    expect(marked()).toEqual(["Bài một"]);
 
     // A second server render whose read failed again: the same value, a new snapshot.
     rerender(
@@ -263,6 +272,66 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       />,
     );
     expect(marked()).toEqual([]);
+    await waitFor(() => expect(getCourseProgress).toHaveBeenCalledTimes(2));
+    expect(marked()).toEqual([]);
+  });
+
+  it("[R9] a refetch that settled before older server marks arrive is followed by one read, whose answer applies", async () => {
+    const resolvers: ((value: unknown) => void)[] = [];
+    getCourseProgress.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve)),
+    );
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: [] }}
+      />,
+    );
+    // A router.refresh() has read [11]; another tab's completion of 12 is refetched and answers first.
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 12 }));
+    await act(async () => resolvers[0]({ completedLessonIds: [11, 12] }));
+    expect(marked()).toEqual(["Bài một", "Bài hai"]);
+
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: [11] }}
+      />,
+    );
+    await waitFor(() => expect(getCourseProgress).toHaveBeenCalledTimes(2));
+    await act(async () => resolvers[1]({ completedLessonIds: [11, 12] }));
+    expect(marked()).toEqual(["Bài một", "Bài hai"]);
+    expect(getCourseProgress).toHaveBeenCalledTimes(2);
+  });
+
+  it("[R10] a course change with the mobile list open starts exactly one read, for the new course", async () => {
+    const resolvers: ((value: unknown) => void)[] = [];
+    getCourseProgress.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve)),
+    );
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: [] }}
+        refetchOnMount
+      />,
+    );
+    await waitFor(() => expect(getCourseProgress).toHaveBeenCalledTimes(1));
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="d"
+        initialProgress={{ completedIds: [] }}
+        refetchOnMount
+      />,
+    );
+    await waitFor(() => expect(getCourseProgress).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(getCourseProgress).toHaveBeenCalledTimes(2);
+    expect(getCourseProgress).toHaveBeenLastCalledWith("d");
   });
 
   it("[R8] does not apply an answer that was pending when the layout's read failed", async () => {
@@ -290,7 +359,10 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
   });
 
   it("[R8] does not carry one course's refetched marks into another course kept in the same instance", async () => {
-    getCourseProgress.mockResolvedValue({ completedLessonIds: [11] });
+    const resolvers: ((value: unknown) => void)[] = [];
+    getCourseProgress.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve)),
+    );
     const { rerender } = render(
       <SidebarContent
         chapters={chapters}
@@ -299,7 +371,8 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
-    await waitFor(() => expect(marked()).toEqual(["Bài một"]));
+    await act(async () => resolvers[0]({ completedLessonIds: [11] }));
+    expect(marked()).toEqual(["Bài một"]);
 
     rerender(
       <SidebarContent
@@ -311,9 +384,14 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
     // Course D's chapter is not the open path's, so it renders closed.
     act(() => screen.getByRole("button", { name: /Chương 1/ }).click());
     expect(marked()).toEqual([]);
+    // The read that follows is course D's, still unanswered here.
+    await waitFor(() =>
+      expect(getCourseProgress).toHaveBeenLastCalledWith("d"),
+    );
+    expect(marked()).toEqual([]);
   });
 
-  it("asks a pending replacement for the new course when the course changes in the same instance", async () => {
+  it("asks one read for the new course when the course changes in the same instance with a refetch pending", async () => {
     const resolvers: ((value: unknown) => void)[] = [];
     getCourseProgress.mockImplementation(
       () => new Promise((resolve) => resolvers.push(resolve)),

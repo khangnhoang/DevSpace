@@ -31,8 +31,8 @@ export default function SidebarContent({
   const pathName = usePathname();
 
   // The newest information wins: a refetch answer replaces the server's marks only while the snapshot it was asked
-  // under is still the props. A new snapshot is newer than any answer asked before it, and a refetch still pending
-  // when it arrives is replaced by one asked after it (below), so a completion it would have shown is not lost.
+  // under is still the props. A new snapshot is newer than any answer asked before it, and when a refetch was asked
+  // under the previous one, one read asked after it follows (below), so a completion that refetch saw is not lost.
   const [fetched, setFetched] = useState<{
     from: SidebarContentProps["initialProgress"];
     ids: number[];
@@ -62,8 +62,15 @@ export default function SidebarContent({
   // No Realtime (TM-U13 AC6): the marks are read again through the server after a completion in this tab or another
   // one, and when the tab regains focus or visibility. Only the answer of the latest request is applied.
   const latestRequest = useRef(0);
-  const pending = useRef(false);
+  // Set by every refetch since the current snapshot arrived, whether it is pending, applied, failed or superseded:
+  // the layout's read may have started before that refetch and answer after it (a router.refresh() does not wait
+  // for the layout).
+  const requestedSinceSnapshot = useRef(false);
   const snapshotRef = useRef(initialProgress);
+  const lastSnapshot = useRef<{
+    initialProgress: SidebarContentProps["initialProgress"];
+    courseSlug: string;
+  } | null>(null);
   const refetchRef = useRef<() => Promise<void>>(async () => {});
   const lessonIdsRef = useRef(new Set<number>());
   useEffect(() => {
@@ -75,16 +82,13 @@ export default function SidebarContent({
     const refetch = async () => {
       const request = ++latestRequest.current;
       const from = snapshotRef.current;
-      pending.current = true;
+      requestedSinceSnapshot.current = true;
       try {
         const result = await getCourseProgress(courseSlug);
-        if (request !== latestRequest.current) return;
-        pending.current = false;
-        if ("error" in result) return;
+        if (request !== latestRequest.current || "error" in result) return;
         setFetched({ from, ids: result.completedLessonIds });
       } catch {
         // A failed refetch keeps the marks the sidebar has.
-        if (request === latestRequest.current) pending.current = false;
       }
     };
     refetchRef.current = refetch;
@@ -102,7 +106,6 @@ export default function SidebarContent({
     });
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);
-    if (refetchOnMount) void refetch();
     return () => {
       stop();
       document.removeEventListener("visibilitychange", onVisible);
@@ -110,15 +113,24 @@ export default function SidebarContent({
       // An answer that arrives after cleanup is ignored.
       latestRequest.current += 1;
     };
-  }, [courseSlug, refetchOnMount]);
-  // A new snapshot (a router.refresh() or another course in this instance): a refetch still pending was asked before
-  // it, so it is replaced by one asked now, whose answer is the newest. With none pending the props are current.
-  // Declared after the effect above, so on a course change the replacement reads the new course.
+  }, [courseSlug]);
+  // The one owner of the reads a render starts, at most one per change: the mount read of the mobile list, and on a
+  // new snapshot (a router.refresh() or another course in this instance) one read when a refetch was asked under the
+  // previous snapshot, since its answer may be newer than the new props. With none asked, the props are current.
+  // Declared after the effect above, so the read uses the new course's refetch and is tagged with the new snapshot.
   useEffect(() => {
-    if (snapshotRef.current === initialProgress) return;
+    const last = lastSnapshot.current;
+    if (
+      last?.initialProgress === initialProgress &&
+      last.courseSlug === courseSlug
+    )
+      return;
+    lastSnapshot.current = { initialProgress, courseSlug };
     snapshotRef.current = initialProgress;
-    if (pending.current) void refetchRef.current();
-  }, [initialProgress]);
+    const read = last ? requestedSinceSnapshot.current : refetchOnMount;
+    requestedSinceSnapshot.current = false;
+    if (read) void refetchRef.current();
+  }, [initialProgress, courseSlug, refetchOnMount]);
 
   return (
     <div className="flex flex-col bg-gray-100 w-full rounded-xl overflow-hidden h-full">

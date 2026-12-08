@@ -31,7 +31,7 @@ async function writeProgress(
           headers: { "content-type": "application/json" },
           body: JSON.stringify(parsed.data),
         }),
-      progressWriteAnswer,
+      progressWriteAnswer(parsed.data.via),
       200,
       unstable_rethrow,
     ),

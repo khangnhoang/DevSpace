@@ -124,8 +124,43 @@ describe("the result shapes", () => {
     );
   });
 
+  it("a progress write accepts only the answers its path can give", () => {
+    const parses = (
+      via: "lesson" | "quiz",
+      saved: boolean,
+      hasExercise: boolean,
+    ) => progressWriteAnswer(via).safeParse({ saved, hasExercise }).success;
+    expect(parses("lesson", true, false)).toBe(true);
+    expect(parses("lesson", false, true)).toBe(true);
+    expect(parses("lesson", true, true)).toBe(false);
+    expect(parses("lesson", false, false)).toBe(false);
+    expect(parses("quiz", true, true)).toBe(true);
+    expect(parses("quiz", false, true)).toBe(false);
+    expect(parses("quiz", true, false)).toBe(false);
+    expect(parses("quiz", false, false)).toBe(false);
+  });
+
+  it("a well-typed but contract-invalid write answer is unavailable, so the completion reports an error", async () => {
+    for (const [via, body] of [
+      ["quiz", { saved: false, hasExercise: true }],
+      ["lesson", { saved: false, hasExercise: false }],
+    ] as const) {
+      const answer = await callApi(
+        "progress write",
+        async () => Response.json(body),
+        progressWriteAnswer(via),
+      );
+      expect(answer, via).toEqual({ status: "unavailable" });
+      expect(completionResult(answer), via).toEqual({
+        error: "Không thể lưu tiến độ.",
+      });
+    }
+  });
+
   it("the schemas refuse a success body of the wrong shape", () => {
-    expect(progressWriteAnswer.safeParse({ saved: "yes" }).success).toBe(false);
+    expect(
+      progressWriteAnswer("lesson").safeParse({ saved: "yes" }).success,
+    ).toBe(false);
     expect(
       progressAnswer.safeParse({ completedLessonIds: [1], allowedLesson: {} })
         .success,

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  firstOutcome,
   learnOutcome,
   lessonAnswer,
   outlineAnswer,
@@ -171,6 +172,36 @@ describe("learnOutcome", () => {
       unavailable: true,
     });
     expect(learnOutcome(read("ok"), "js")).toBeNull();
+  });
+});
+
+describe("firstOutcome (the lesson page's lesson and progress reads, TM-U13 G3)", () => {
+  const read = (status: LearnRead<unknown>["status"]) =>
+    ({ status, data: {} }) as LearnRead<unknown>;
+
+  it("maps a refused progress read after an ok lesson read as the lesson read would be mapped, not as an outage", () => {
+    expect(firstOutcome([read("ok"), read("unauthenticated")], "js")).toEqual({
+      redirect: "/login",
+    });
+    expect(firstOutcome([read("ok"), read("forbidden")], "js")).toEqual({
+      redirect: "/course/js",
+    });
+    expect(firstOutcome([read("ok"), read("missing")], "js")).toEqual({
+      notFound: true,
+    });
+  });
+
+  it("keeps the unavailable message for an outage only, lets the lesson read decide first, and is null when both are ok", () => {
+    expect(firstOutcome([read("ok"), read("unavailable")], "js")).toEqual({
+      unavailable: true,
+    });
+    expect(
+      firstOutcome([read("forbidden"), read("unavailable")], "js"),
+    ).toEqual({ redirect: "/course/js" });
+    expect(
+      firstOutcome([read("unavailable"), read("forbidden")], "js"),
+    ).toEqual({ unavailable: true });
+    expect(firstOutcome([read("ok"), read("ok")], "js")).toBeNull();
   });
 });
 

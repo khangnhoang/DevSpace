@@ -1,7 +1,7 @@
 // app/learn/[course]/[slug]/page.tsx
 import { redirect } from "next/navigation";
 import { getLearnProgress, getLesson } from "@/lib/learn.server";
-import { learnOutcome } from "@/lib/learn-api";
+import { firstOutcome } from "@/lib/learn-api";
 import { learningOrderRedirect } from "@/lib/my-learning-api";
 import type { Chapter, Lessons } from "@/lib/supabase";
 import LearnClient from "@/app/components/LearnClient"; // Import component con
@@ -43,16 +43,16 @@ export default async function LearnPage({
     getLesson(course, slug),
     getLearnProgress(course),
   ]);
-  const outcome = learnOutcome(read, course);
+  // A refused progress read (access revoked between the two reads) redirects as the lesson read would; only an outage
+  // of either shows the unavailable message, since without the progress the order check cannot run (TM-U13 AC9, G3).
+  const outcome = firstOutcome([read, progress], course);
   if (outcome) {
     if ("redirect" in outcome) redirect(outcome.redirect);
     if ("notFound" in outcome) return <NotFoundLesson />;
     return <LessonUnavailable />;
   }
-  if (read.status !== "ok") return <LessonUnavailable />;
-  // Without the progress the order check cannot run, so the lesson is not shown (TM-U13 AC9); the lesson read above has
-  // already answered any refusal.
-  if (progress.status !== "ok") return <LessonUnavailable />;
+  if (read.status !== "ok" || progress.status !== "ok")
+    return <LessonUnavailable />;
   const { lesson: lessonRow, content, video_url, isAdmin, user } = read.data;
   const lesson = lessonRow as unknown as Lessons;
   const chapters = read.data.chapters as unknown as Chapter[];

@@ -15,10 +15,22 @@ export const progressAnswer = z.object({
     .nullable(),
 });
 
-export const progressWriteAnswer = z.object({
-  saved: z.boolean(),
-  hasExercise: z.boolean(),
-});
+// The write's answer by the path it took: a lesson completion saves a lesson without exercises and reports one with
+// them; a quiz completion saves a lesson with exercises. Any other pair is a contract break, so an unavailable API,
+// never a save shown as done or a silent no-op (TM-U13 AC9, G3).
+const PROGRESS_WRITE_ANSWERS = {
+  lesson: z.union([
+    z.object({ saved: z.literal(true), hasExercise: z.literal(false) }),
+    z.object({ saved: z.literal(false), hasExercise: z.literal(true) }),
+  ]),
+  quiz: z.object({ saved: z.literal(true), hasExercise: z.literal(true) }),
+};
+
+export function progressWriteAnswer(
+  via: "lesson" | "quiz",
+): z.ZodType<{ saved: boolean; hasExercise: boolean }> {
+  return PROGRESS_WRITE_ANSWERS[via];
+}
 
 export const courseStateAnswer = z.object({ enrolled: z.boolean() });
 

@@ -28,6 +28,6 @@ export async function enrollCourse(courseId: number) {
       unstable_rethrow,
     ),
   );
-  if ("success" in result) revalidatePath(`/courses/${result.slug}`);
+  if ("success" in result) revalidatePath(`/course/${result.slug}`);
   return result;
 }

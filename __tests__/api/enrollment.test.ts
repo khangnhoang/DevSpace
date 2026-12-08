@@ -3,7 +3,8 @@
 //   transaction, and refuses everything else without writing (TM-U13 AC1, AC2, G1, G2; the api half of E1 to E3).
 // Layer: api (the production build as a process on the test stack, under the network guard).
 // Subject: POST /api/enrollments.
-// Data: minted users (a named learner, an unnamed one, a second learner, one per race and fault row, an admin) and
+// Data: minted users (a named learner, an unnamed one, a second learner, one for the repeat row, one per race and
+//   fault row, an admin) and
 //   owned fixture courses (free, paid, race, fault). Every row the API writes is reserved before the request (the
 //   enrollment by user and course, the notifications by actor) and removed by the scope. The race and fault rows
 //   commit a function and a trigger that fire only for their own fixture course, drop them in `finally` and read
@@ -28,6 +29,7 @@ let api: RunningApi;
 let named: MintedSession;
 let unnamed: MintedSession;
 let other: MintedSession;
+let repeater: MintedSession;
 let racer: MintedSession;
 let faulted: MintedSession;
 let admin: MintedSession;
@@ -41,6 +43,7 @@ beforeAll(async () => {
   named = await sessions.mint("enroll-named");
   unnamed = await sessions.mint("enroll-unnamed");
   other = await sessions.mint("enroll-other");
+  repeater = await sessions.mint("enroll-repeat");
   racer = await sessions.mint("enroll-racer");
   faulted = await sessions.mint("enroll-fault");
   admin = await sessions.mint("enroll-admin");
@@ -81,7 +84,7 @@ beforeAll(async () => {
 
   // Every row a request below may write, reserved before it is sent: one notification per admin and actor.
   const admins = await adminIds();
-  for (const user of [named, unnamed, other, racer, faulted]) {
+  for (const user of [named, unnamed, other, repeater, racer, faulted]) {
     for (const receiver of admins)
       await scope.reserve("notifications", {
         actor_id: user.userId,
@@ -103,6 +106,13 @@ afterAll(
     () => sessions.cleanup(),
   ]),
 );
+
+// What a caller has written so far; a refusal row compares it before and after its request, so it does not depend on
+// which rows ran before it.
+const writtenBy = async (user: MintedSession) => ({
+  enrollments: await enrollmentsOf(user.userId),
+  notifications: await notificationsBy(user.userId),
+});
 
 function must<T>(result: { data: T; error: { message: string } | null }): T {
   if (result.error) throw new Error(result.error.message);
@@ -249,26 +259,36 @@ describe("a free enrollment (AC1)", () => {
   });
 
   it("[AC1] [G2] enrolling again is 409 and adds no row and no notification", async () => {
-    const before = (await notificationsBy(named.userId)).length;
-    expect(before).toBeGreaterThan(0);
-    await expectRefusal(await enroll(named, { courseId: course.free.id }), 409);
-    expect(await enrollmentsOf(named.userId, course.free.id)).toHaveLength(1);
-    expect(await notificationsBy(named.userId)).toHaveLength(before);
+    // The row's own learner: the first enrollment is part of the sequence under test.
+    expect((await enroll(repeater, { courseId: course.free.id })).status).toBe(
+      201,
+    );
+    const before = (await notificationsBy(repeater.userId)).length;
+    expect(before).toBe((await adminIds()).length);
+    await expectRefusal(
+      await enroll(repeater, { courseId: course.free.id }),
+      409,
+    );
+    expect(await enrollmentsOf(repeater.userId, course.free.id)).toHaveLength(
+      1,
+    );
+    expect(await notificationsBy(repeater.userId)).toHaveLength(before);
   });
 
   it("[AC1] [E2] a paid course is 403 and writes nothing", async () => {
+    const before = await writtenBy(other);
     await expectRefusal(await enroll(other, { courseId: course.paid.id }), 403);
-    expect(await enrollmentsOf(other.userId)).toEqual([]);
-    expect(await notificationsBy(other.userId)).toEqual([]);
+    expect(await writtenBy(other)).toEqual(before);
   });
 
   it("[AC1] an unknown course id is 404 and writes nothing", async () => {
+    const before = await writtenBy(other);
     await expectRefusal(await enroll(other, { courseId: 2_000_000_000 }), 404);
-    expect(await enrollmentsOf(other.userId)).toEqual([]);
-    expect(await notificationsBy(other.userId)).toEqual([]);
+    expect(await writtenBy(other)).toEqual(before);
   });
 
   it("[AC1] [V1] a malformed body is the generic 400 and writes nothing", async () => {
+    const before = await writtenBy(other);
     for (const body of [
       {},
       { courseId: "1" },
@@ -284,21 +304,23 @@ describe("a free enrollment (AC1)", () => {
       });
     }
     expect((await enroll(other, null, "not json")).status).toBe(400);
-    expect(await enrollmentsOf(other.userId)).toEqual([]);
+    expect(await writtenBy(other)).toEqual(before);
   });
 
   it("[AC1] a request with no session is 401 and writes nothing", async () => {
+    const enrolledIn = async () =>
+      (
+        must(
+          await scope.db
+            .from("enrollments")
+            .select("user_id")
+            .eq("course_id", course.free.id)
+            .order("user_id"),
+        ) as { user_id: string }[]
+      ).map((row) => row.user_id);
+    const before = await enrolledIn();
     await expectRefusal(await enroll(null, { courseId: course.free.id }), 401);
-    const rows = must(
-      await scope.db
-        .from("enrollments")
-        .select("user_id")
-        .eq("course_id", course.free.id)
-        .order("user_id"),
-    ) as { user_id: string }[];
-    expect(rows.map((row) => row.user_id).sort()).toEqual(
-      [named.userId, unnamed.userId].sort(),
-    );
+    expect(await enrolledIn()).toEqual(before);
   });
 
   it("[AC2] [E3] a body naming another user enrolls the caller only", async () => {

@@ -477,11 +477,27 @@ describe("the routes are not public (G6)", () => {
     }
   });
 
-  it("[G6] none of the learn routes is @Sensitive(): a lesson load takes the cached session check", async () => {
+  it("[G6] none of the learn routes and none of the TM-U13 routes is @Sensitive(): each takes the cached session check (TM-U13 G5)", async () => {
+    const cached = [
+      "GET /api/learn/lesson",
+      "GET /api/learn/outline",
+      "GET /api/learn/quiz",
+      "GET /api/learn/progress",
+      "POST /api/learn/progress",
+      "POST /api/enrollments",
+      "GET /api/courses/:id/me",
+      "GET /api/courses/:id/continue",
+      "GET /api/profile/courses",
+    ];
     for (const folder of ["dist", "dist-e2e"] as const) {
-      const { sensitive } = await enumerateRoutes(folder);
+      const { declared, sensitive } = await enumerateRoutes(folder);
+      // Every route named here exists, so the row cannot pass on a renamed one.
       expect(
-        sensitive.filter((route) => route.includes("/api/learn/")),
+        declared.map((route) => `${route.method} ${route.path}`),
+        folder,
+      ).toEqual(expect.arrayContaining(cached));
+      expect(
+        sensitive.filter((route) => cached.includes(route)),
         folder,
       ).toEqual([]);
     }

@@ -51,18 +51,17 @@ export class EnrollmentsService {
         );
         if (inserted.rows.length === 0) throw new ConflictException();
 
-        const [admins, learner] = await Promise.all([
-          tx
-            .select({ id: profiles.id })
-            .from(profiles)
-            .where(eq(profiles.role, "admin"))
-            .orderBy(profiles.id),
-          tx
-            .select({ fullName: profiles.fullName })
-            .from(profiles)
-            .where(eq(profiles.id, userId))
-            .limit(1),
-        ]);
+        // One after the other: a transaction holds one connection, which runs one query at a time.
+        const admins = await tx
+          .select({ id: profiles.id })
+          .from(profiles)
+          .where(eq(profiles.role, "admin"))
+          .orderBy(profiles.id);
+        const learner = await tx
+          .select({ fullName: profiles.fullName })
+          .from(profiles)
+          .where(eq(profiles.id, userId))
+          .limit(1);
         if (admins.length > 0) {
           const message = `${learner[0]?.fullName || "Một học viên"} đã đăng ký khóa học ${course.name}`;
           await tx.execute(

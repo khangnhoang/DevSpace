@@ -221,6 +221,10 @@ async function progressOf(user: MintedSession) {
 
 const ids = (...keys: (keyof typeof lesson)[]) =>
   keys.map((key) => lesson[key].id).sort((a, b) => a - b);
+// A caller's progress after a row added the given lessons to what it had before the row: each write row asserts this
+// delta, so it does not depend on what earlier rows saved.
+const plus = (before: number[], ...keys: (keyof typeof lesson)[]) =>
+  [...new Set([...before, ...ids(...keys)])].sort((a, b) => a - b);
 const pick = (key: keyof typeof lesson) => ({
   id: lesson[key].id,
   slug: lesson[key].slug,
@@ -399,6 +403,7 @@ describe("GET /api/profile/courses (N1)", () => {
 
 describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
   it("[AC4] no session is 401, a malformed body 400, an unknown lesson 404, and none writes", async () => {
+    const before = await progressOf(learner);
     await expectRefusal(
       await write(null, { lessonId: lesson.l2.id, via: "lesson" }),
       401,
@@ -416,10 +421,11 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
       await write(learner, { lessonId: 2_000_000_000, via: "lesson" }),
       404,
     );
-    expect(await progressOf(learner)).toEqual(ids("x", "q1"));
+    expect(await progressOf(learner)).toEqual(before);
   });
 
   it("[AC4] a caller with no access to the lesson's own course is 403 and writes nothing", async () => {
+    const before = await progressOf(learner);
     await expectRefusal(
       await write(plain, { lessonId: lesson.l2.id, via: "lesson" }),
       403,
@@ -434,10 +440,14 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
       403,
     );
     expect(await progressOf(plain)).toEqual([]);
-    expect(await progressOf(learner)).toEqual(ids("x", "q1"));
+    expect(await progressOf(learner)).toEqual(before);
   });
 
   it("[AC3] completing a lesson that has exercises saves nothing and reports them; the quiz saves it", async () => {
+    const before = await progressOf(learner);
+    expect(before, "l1 is saved only by this row's quiz").not.toContain(
+      lesson.l1.id,
+    );
     const lessonWrite = await write(learner, {
       lessonId: lesson.l1.id,
       via: "lesson",
@@ -447,7 +457,7 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
       saved: false,
       hasExercise: true,
     });
-    expect(await progressOf(learner)).toEqual(ids("x", "q1"));
+    expect(await progressOf(learner)).toEqual(before);
 
     const quizWrite = await write(learner, {
       lessonId: lesson.l1.id,
@@ -455,18 +465,20 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
     });
     expect(quizWrite.status).toBe(200);
     expect(await quizWrite.json()).toEqual({ saved: true, hasExercise: true });
-    expect(await progressOf(learner)).toEqual(ids("x", "q1", "l1"));
+    expect(await progressOf(learner)).toEqual(plus(before, "l1"));
   });
 
   it("[AC3] the quiz path is 409 for a lesson without exercises and writes nothing", async () => {
+    const before = await progressOf(learner);
     await expectRefusal(
       await write(learner, { lessonId: lesson.l2.id, via: "quiz" }),
       409,
     );
-    expect(await progressOf(learner)).toEqual(ids("x", "q1", "l1"));
+    expect(await progressOf(learner)).toEqual(before);
   });
 
   it("[AC3] [G2] completing a lesson without exercises saves it once, and a repeat is harmless", async () => {
+    const before = await progressOf(learner);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const response = await write(learner, {
         lessonId: lesson.l2.id,
@@ -478,10 +490,15 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
         hasExercise: false,
       });
     }
-    expect(await progressOf(learner)).toEqual(ids("x", "q1", "l1", "l2"));
+    expect(await progressOf(learner)).toEqual(plus(before, "l2"));
   });
 
   it("[N2] a body naming another user saves the caller's progress only", async () => {
+    const before = await progressOf(learner);
+    const otherBefore = await progressOf(other);
+    expect(otherBefore, "the other learner has not done l3").not.toContain(
+      lesson.l3.id,
+    );
     const response = await write(learner, {
       lessonId: lesson.l3.id,
       via: "lesson",
@@ -489,8 +506,8 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
       user_id: other.userId,
     });
     expect(await response.json()).toEqual({ saved: true, hasExercise: false });
-    expect(await progressOf(learner)).toEqual(ids("x", "q1", "l1", "l2", "l3"));
-    expect(await progressOf(other)).toEqual(ids("l1", "l2"));
+    expect(await progressOf(learner)).toEqual(plus(before, "l3"));
+    expect(await progressOf(other)).toEqual(otherBefore);
   });
 
   it("[AC4] an admin not enrolled saves their own progress", async () => {
@@ -503,6 +520,13 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
   });
 
   it("[AC4] the progress read follows the writes, and once every lesson is done the allowed lesson is the last one", async () => {
+    // The row's own writes, repeat-safe, so it does not rely on the rows above.
+    for (const body of [
+      { lessonId: lesson.l1.id, via: "quiz" },
+      { lessonId: lesson.l2.id, via: "lesson" },
+      { lessonId: lesson.l3.id, via: "lesson" },
+    ])
+      expect((await write(learner, body)).status).toBe(200);
     expect(
       await (await get(progressPath(course.p.slug), learner)).json(),
     ).toEqual({

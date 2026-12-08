@@ -134,6 +134,22 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Direction: when TM-U13 moves the progress reads behind the API, the client check either ends in a visible state (an error with a retry) or moves to the server render.
 - Exit condition: a failed or empty client access check ends in a visible state, proven by a row.
 
+### TM-P20: `enrollments` stays readable by learners through the Data API after TM-U13
+
+- Status: Open (TM-U13 plan r1, 2026-12-08).
+- Problem: TM-U13 leaves `authenticated` a `SELECT (user_id, course_id)` on `enrollments`, because three `to authenticated` policies read those columns as the calling learner: `exercises` select, `reviews` insert and `comments` insert, until the Direction below holds. Revoking it would make those paths fail with `permission denied for table enrollments`.
+- Evidence: `supabase/migrations/20261021185249_h2_1b_restrict_reads.sql:32-42`, `20261031073938_h2_2a_community_write_integrity.sql:11-16`, `20261106174213_se_u4_comment_integrity.sql:20-30`.
+- Direction: the unit after which no policy that any live `authenticated` Data API call evaluates reads `enrollments` revokes the grant. The `exercises` policy is also evaluated for an admin (the admin editor reads `exercises` through the Data API until TM-U8), and its `is_admin()` branch does not remove the privilege check on `enrollments`, so that unit proves the policies no longer reference `enrollments` and that the admin editor still reads exercises.
+- Exit condition: `authenticated` holds no privilege on `enrollments`, proven by an `rls` row, with the admin exercise read still passing.
+
+### TM-P21: P3, P4 and T5 are unproven on production
+
+- Status: Open (decision 20, 2026-12-08).
+- Problem: on production, no row has proven that an `/api` call refreshes an expired cookie in the browser (P3), that a cross-site POST carrying the cookie is refused (P4), or that 20 parallel requests with an expired cookie leave the session usable (T5), and no unit has a browser-called session route to prove them on. Locally, `api-topology.spec.ts` `[T1]` covers one refresh through the rewrite and `[T4]` a cross-origin POST straight to the API; no local row covers concurrent refresh.
+- Evidence: TM-U3 plan rows P3, P4 and T5; `__tests__/e2e/api-topology.spec.ts:98`, `:206`; master plan decisions 19 and 20; ADR 0008 Consequences.
+- Direction: the first unit whose browser calls a session route through `/api/*` proves them on its real routes before that route is live for learners.
+- Exit condition: P3, P4 and T5 pass on production, or the program closes with no browser-called session route and the entry moves to the backlog.
+
 ## Resolved
 
 One line each: ID, status, one-line outcome. Details stay in Git.

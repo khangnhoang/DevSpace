@@ -26,8 +26,11 @@ export default async function CourseLayout({ children, params }: LayoutProps) {
     getCourseOutline(course),
     getLearnProgress(course),
   ]);
-  const completedIds =
-    progress.status === "ok" ? progress.data.completedLessonIds : null;
+  // One object per render: the sidebar tells each server render's marks apart by identity, a failed read included.
+  const initialProgress = {
+    completedIds:
+      progress.status === "ok" ? progress.data.completedLessonIds : null,
+  };
   const chapters =
     outline.status === "ok"
       ? (outline.data.chapters as unknown as Chapter[])
@@ -49,7 +52,7 @@ export default async function CourseLayout({ children, params }: LayoutProps) {
           <Sidebar
             chapters={chapters}
             courseSlug={course}
-            initialCompletedIds={completedIds}
+            initialProgress={initialProgress}
           />
         )}
       </div>
@@ -61,7 +64,7 @@ export default async function CourseLayout({ children, params }: LayoutProps) {
           <MobileSidebar
             chapters={chapters}
             courseSlug={course}
-            initialCompletedIds={completedIds}
+            initialProgress={initialProgress}
           />
         )}
       </div>

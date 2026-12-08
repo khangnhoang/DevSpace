@@ -11,9 +11,10 @@ import { ChevronDown, ChevronRight, Check, FileQuestion } from "lucide-react";
 type SidebarContentProps = {
   chapters: Chapter[];
   courseSlug: string;
-  // The caller's completed lessons from the layout's server read; null when that read failed, so the outline renders
-  // without marks (TM-U13 AC9).
-  initialCompletedIds: number[] | null;
+  // The caller's completed lessons from the layout's server read, as one object per server render, so every render
+  // (a router.refresh() included) is a new snapshot even when its value repeats; completedIds is null when that read
+  // failed, so the outline renders without marks (TM-U13 AC9).
+  initialProgress: { completedIds: number[] | null };
   // Reads the marks once when mounted: the mobile sidebar mounts only while its menu is open, after completions it
   // could not hear, so the layout's marks may be stale by then (TM-U13 AC6). The desktop one renders with the page.
   refetchOnMount?: boolean;
@@ -23,33 +24,23 @@ type SidebarContentProps = {
 export default function SidebarContent({
   chapters,
   courseSlug,
-  initialCompletedIds,
+  initialProgress,
   refetchOnMount = false,
   onLinkClick,
 }: SidebarContentProps) {
   const pathName = usePathname();
 
-  // The marks are the server's render plus the latest refetch answer. A learner's progress only grows (no flow deletes a
-  // progress row), so the union is safe: an older answer cannot hide a mark the props carry, and a newer answer is not
-  // dropped when the layout renders new props (a router.refresh()) while it is in flight.
-  const [fetchedIds, setFetchedIds] = useState<number[] | null>(null);
-  // A refetch answer belongs to the course and the server read it followed: when the course changes (the router can
-  // keep this instance across courses) or the layout's read fails (AC9), it is dropped until the next refetch.
-  const [readContext, setReadContext] = useState({
-    courseSlug,
-    initialCompletedIds,
-  });
-  if (
-    readContext.courseSlug !== courseSlug ||
-    readContext.initialCompletedIds !== initialCompletedIds
-  ) {
-    setReadContext({ courseSlug, initialCompletedIds });
-    if (readContext.courseSlug !== courseSlug || initialCompletedIds === null)
-      setFetchedIds(null);
-  }
-  const completedIds = [
-    ...new Set([...(initialCompletedIds ?? []), ...(fetchedIds ?? [])]),
-  ];
+  // The newest information wins: a refetch answer replaces the server's marks only while the snapshot it was asked
+  // under is still the props. A new snapshot is newer than any answer asked before it, and a refetch still pending
+  // when it arrives is replaced by one asked after it (below), so a completion it would have shown is not lost.
+  const [fetched, setFetched] = useState<{
+    from: SidebarContentProps["initialProgress"];
+    ids: number[];
+  } | null>(null);
+  const completedIds =
+    fetched && fetched.from === initialProgress
+      ? fetched.ids
+      : (initialProgress.completedIds ?? []);
   const [openChapters, setOpenChapters] = useState<Record<number, boolean>>({});
   const allLessons = chapters.flatMap((c) => c.lessons || []);
 
@@ -71,11 +62,10 @@ export default function SidebarContent({
   // No Realtime (TM-U13 AC6): the marks are read again through the server after a completion in this tab or another
   // one, and when the tab regains focus or visibility. Only the answer of the latest request is applied.
   const latestRequest = useRef(0);
+  const pending = useRef(false);
+  const snapshotRef = useRef(initialProgress);
+  const refetchRef = useRef<() => Promise<void>>(async () => {});
   const lessonIdsRef = useRef(new Set<number>());
-  // An answer still pending when the layout's read fails is dropped too (a course change ends it in the cleanup below).
-  useEffect(() => {
-    if (initialCompletedIds === null) latestRequest.current += 1;
-  }, [initialCompletedIds]);
   useEffect(() => {
     lessonIdsRef.current = new Set(
       chapters.flatMap((chapter) => chapter.lessons ?? []).map((l) => l.id),
@@ -84,14 +74,20 @@ export default function SidebarContent({
   useEffect(() => {
     const refetch = async () => {
       const request = ++latestRequest.current;
+      const from = snapshotRef.current;
+      pending.current = true;
       try {
         const result = await getCourseProgress(courseSlug);
-        if (request !== latestRequest.current || "error" in result) return;
-        setFetchedIds(result.completedLessonIds);
+        if (request !== latestRequest.current) return;
+        pending.current = false;
+        if ("error" in result) return;
+        setFetched({ from, ids: result.completedLessonIds });
       } catch {
         // A failed refetch keeps the marks the sidebar has.
+        if (request === latestRequest.current) pending.current = false;
       }
     };
+    refetchRef.current = refetch;
     const onVisible = () => {
       if (document.visibilityState === "visible") void refetch();
     };
@@ -115,6 +111,14 @@ export default function SidebarContent({
       latestRequest.current += 1;
     };
   }, [courseSlug, refetchOnMount]);
+  // A new snapshot (a router.refresh() or another course in this instance): a refetch still pending was asked before
+  // it, so it is replaced by one asked now, whose answer is the newest. With none pending the props are current.
+  // Declared after the effect above, so on a course change the replacement reads the new course.
+  useEffect(() => {
+    if (snapshotRef.current === initialProgress) return;
+    snapshotRef.current = initialProgress;
+    if (pending.current) void refetchRef.current();
+  }, [initialProgress]);
 
   return (
     <div className="flex flex-col bg-gray-100 w-full rounded-xl overflow-hidden h-full">

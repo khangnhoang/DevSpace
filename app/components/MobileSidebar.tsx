@@ -7,13 +7,13 @@ import { List, X } from "lucide-react"; // Đổi icon ChevronDown thành List (
 type MobileSidebarProps = {
   chapters: Chapter[];
   courseSlug: string;
-  initialCompletedIds: number[] | null;
+  initialProgress: { completedIds: number[] | null };
 };
 
 export default function MobileSidebar({
   chapters,
   courseSlug,
-  initialCompletedIds,
+  initialProgress,
 }: MobileSidebarProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -61,7 +61,7 @@ export default function MobileSidebar({
               <SidebarContent
                 chapters={chapters}
                 courseSlug={courseSlug}
-                initialCompletedIds={initialCompletedIds}
+                initialProgress={initialProgress}
                 refetchOnMount
                 onLinkClick={() => setIsOpen(false)}
               />

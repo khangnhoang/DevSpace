@@ -43,7 +43,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[11]}
+        initialProgress={{ completedIds: [11] }}
       />,
     );
     expect(marked()).toEqual(["Bài một"]);
@@ -55,7 +55,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={null}
+        initialProgress={{ completedIds: null }}
       />,
     );
     expect(screen.getByText("Bài hai")).toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[11]}
+        initialProgress={{ completedIds: [11] }}
       />,
     );
     act(() => trigger());
@@ -94,7 +94,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "other", lessonId: 99 }));
@@ -107,7 +107,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     // Lesson 12 is filed under this course's chapter but belongs to another course (plan section 3).
@@ -117,41 +117,40 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
   });
 
   it("[R1] an answer asked for before the server rendered new marks cannot hide a mark they carry", async () => {
-    let resolveOld: (value: unknown) => void = () => {};
+    const resolvers: ((value: unknown) => void)[] = [];
     getCourseProgress.mockImplementation(
-      () => new Promise((resolve) => (resolveOld = resolve)),
+      () => new Promise((resolve) => resolvers.push(resolve)),
     );
     const { rerender } = render(
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
-    expect(getCourseProgress).toHaveBeenCalledTimes(1);
     // A router.refresh() renders the layout again with marks newer than the pending answer.
     rerender(
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[11, 12]}
+        initialProgress={{ completedIds: [11, 12] }}
       />,
     );
-    await act(async () => resolveOld({ completedLessonIds: [] }));
+    await act(async () => resolvers[0]({ completedLessonIds: [] }));
     expect(marked()).toEqual(["Bài một", "Bài hai"]);
   });
 
-  it("[R7] keeps an answer that arrives after the server rendered new marks, with the marks it adds", async () => {
-    let resolvePending: (value: unknown) => void = () => {};
+  it("[R7] replaces a refetch pending when new server marks arrive with exactly one new call, whose answer applies", async () => {
+    const resolvers: ((value: unknown) => void)[] = [];
     getCourseProgress.mockImplementation(
-      () => new Promise((resolve) => (resolvePending = resolve)),
+      () => new Promise((resolve) => resolvers.push(resolve)),
     );
     const { rerender } = render(
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     // Another tab's completion starts a refetch; this tab's own router.refresh() then lands with its own completion.
@@ -160,11 +159,49 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[11]}
+        initialProgress={{ completedIds: [11] }}
       />,
     );
-    await act(async () => resolvePending({ completedLessonIds: [11, 12] }));
+    await waitFor(() => expect(getCourseProgress).toHaveBeenCalledTimes(2));
+    // The first answer was asked before the new marks, so it does not apply even when it carries both.
+    await act(async () => resolvers[0]({ completedLessonIds: [11, 12] }));
+    expect(marked()).toEqual(["Bài một"]);
+    await act(async () => resolvers[1]({ completedLessonIds: [11, 12] }));
     expect(marked()).toEqual(["Bài một", "Bài hai"]);
+    expect(getCourseProgress).toHaveBeenCalledTimes(2);
+  });
+
+  it("makes no call when new server marks arrive with no refetch pending", async () => {
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: [] }}
+      />,
+    );
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: [11] }}
+      />,
+    );
+    expect(marked()).toEqual(["Bài một"]);
+    expect(getCourseProgress).not.toHaveBeenCalled();
+  });
+
+  it("a refetch replaces the server's marks: after an account switch the new learner's empty answer shows none", async () => {
+    getCourseProgress.mockResolvedValue({ completedLessonIds: [] });
+    render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: [11] }}
+      />,
+    );
+    expect(marked()).toEqual(["Bài một"]);
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(marked()).toEqual([]));
   });
 
   it("shows the refetched marks when the server read had failed", async () => {
@@ -173,7 +210,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={null}
+        initialProgress={{ completedIds: null }}
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 12 }));
@@ -186,7 +223,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
@@ -196,7 +233,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={null}
+        initialProgress={{ completedIds: null }}
       />,
     );
     expect(marked()).toEqual([]);
@@ -205,16 +242,39 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
     await waitFor(() => expect(marked()).toEqual(["Bài một"]));
   });
 
-  it("[R8] drops an answer still pending when the layout's read fails", async () => {
-    let resolvePending: (value: unknown) => void = () => {};
+  it("drops the refetched marks again when a later layout read fails too", async () => {
+    getCourseProgress.mockResolvedValue({ completedLessonIds: [11] });
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: null }}
+      />,
+    );
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
+    await waitFor(() => expect(marked()).toEqual(["Bài một"]));
+
+    // A second server render whose read failed again: the same value, a new snapshot.
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: null }}
+      />,
+    );
+    expect(marked()).toEqual([]);
+  });
+
+  it("[R8] does not apply an answer that was pending when the layout's read failed", async () => {
+    const resolvers: ((value: unknown) => void)[] = [];
     getCourseProgress.mockImplementation(
-      () => new Promise((resolve) => (resolvePending = resolve)),
+      () => new Promise((resolve) => resolvers.push(resolve)),
     );
     const { rerender } = render(
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
@@ -222,10 +282,10 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={null}
+        initialProgress={{ completedIds: null }}
       />,
     );
-    await act(async () => resolvePending({ completedLessonIds: [11] }));
+    await act(async () => resolvers[0]({ completedLessonIds: [11] }));
     expect(marked()).toEqual([]);
   });
 
@@ -235,7 +295,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
@@ -245,12 +305,36 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="d"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     // Course D's chapter is not the open path's, so it renders closed.
     act(() => screen.getByRole("button", { name: /Chương 1/ }).click());
     expect(marked()).toEqual([]);
+  });
+
+  it("asks a pending replacement for the new course when the course changes in the same instance", async () => {
+    const resolvers: ((value: unknown) => void)[] = [];
+    getCourseProgress.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve)),
+    );
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialProgress={{ completedIds: [] }}
+      />,
+    );
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="d"
+        initialProgress={{ completedIds: [] }}
+      />,
+    );
+    await waitFor(() => expect(getCourseProgress).toHaveBeenCalledTimes(2));
+    expect(getCourseProgress).toHaveBeenLastCalledWith("d");
   });
 
   it("reads the marks when mounted with refetchOnMount (the mobile menu opening), and not without it", async () => {
@@ -259,7 +343,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[11]}
+        initialProgress={{ completedIds: [11] }}
       />,
     );
     expect(getCourseProgress).not.toHaveBeenCalled();
@@ -269,7 +353,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[11]}
+        initialProgress={{ completedIds: [11] }}
         refetchOnMount
       />,
     );
@@ -286,7 +370,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[]}
+        initialProgress={{ completedIds: [] }}
       />,
     );
     act(() => announceProgressSaved({ courseSlug: "c", lessonId: 11 }));
@@ -303,7 +387,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
       <SidebarContent
         chapters={chapters}
         courseSlug="c"
-        initialCompletedIds={[11]}
+        initialProgress={{ completedIds: [11] }}
       />,
     );
     await act(async () =>

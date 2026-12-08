@@ -126,18 +126,19 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Update (2026-11-09): the rollout did not decide it: R2 passed through the session pooler with `sslmode=require`, and neither a CA file nor `verify-full` was tried. It stays open for the Owner.
 - Exit condition: the hosted connection verifies the server certificate, or the Owner accepts the risk as it is.
 
-### TM-P18: no frontend procedure for a page that reads through the API
+### TM-P19: a lesson page can stay on its loading skeleton with no error
 
-- Status: Fixed locally, awaiting delivery (TM-U5 CP3: `frontend-workflow` has the procedure in `references/api-backed-pages.md`, written from the `/learn` pages).
-- Problem: `frontend-design` and `frontend-workflow` describe pages that read with the Supabase clients and server actions. No skill tells an agent how a page or component reads data through the API (`lib/api.server.ts`, the `/api/*` rewrite in `proxy.ts`): where the call sits, how a refused or failed call reaches the UI state, and what the page test fakes. Each frontend unit that moves a read would invent it.
-- Evidence: a search of `.claude/skills/` for `api.server` and `API_INTERNAL_URL` finds only `server-actions/SKILL.md`, which covers the controller side (read at `2ddfce8`). Tooling-specific skill content that a unit adds together with its tooling stays with this program (agent-workflow charter, Boundary).
-- Direction: the first frontend unit that moves a page's read behind the API adds the procedure to `frontend-workflow` in the same change, from the page it moves.
-- Exit condition: `frontend-workflow` holds the procedure for a page that reads through the API, and a unit's plan cites it.
+- Status: Open (TM-U13).
+- Problem: `LearnClient` shows its skeleton until its browser-side `getUser()` and progress reads finish; when `getUser()` returns no user it returns without clearing `loading`, and a stalled browser read has no timeout, so the learner sees a skeleton with no message or retry.
+- Evidence: in Main's production smoke check on 2026-11-28 (TM-U5), the first load of `/learn/html-css/html-intro` at 375 px stayed on the skeleton for over 10 seconds with two `net::ERR_CONNECTION_CLOSED` console errors; a reload rendered it. `app/components/LearnClient.tsx:52-105` (the `if (!user) return;` branch). The server reads TM-U5 moved were not involved: the page's API read had already rendered the content props.
+- Direction: when TM-U13 moves the progress reads behind the API, the client check either ends in a visible state (an error with a retry) or moves to the server render.
+- Exit condition: a failed or empty client access check ends in a visible state, proven by a row.
 
 ## Resolved
 
 One line each: ID, status, one-line outcome. Details stay in Git.
 
+- TM-P18 — Resolved 2026-11-28: `frontend-workflow` holds the procedure for a page that reads through the API in `references/api-backed-pages.md`, written from the `/learn` pages and cited by the TM-U5 plan (PR 101, `eada4f7`).
 - TM-P17 — Resolved 2026-11-09: no upload moves behind the Vercel rewrite, because uploads stay straight to Supabase Storage (master plan decision 10); the T1 figures stay in ADR 0008 D5 and binary bodies of 4 MiB through Vercel stay unsupported (master plan r5).
 - TM-P14 — Resolved 2026-11-09: no `x-middleware-rewrite` header on a deployed anonymous `/api/health` response, and the Owner accepts that reading (Owner decision 30, `e651698`).
 - TM-P11 — Resolved 2026-11-24: the Wandbox C++ runner shows successful output and compiler errors, both verified on production by Main at the Owner's request (PR #91).

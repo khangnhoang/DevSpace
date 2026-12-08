@@ -29,16 +29,13 @@ export default function SidebarContent({
 }: SidebarContentProps) {
   const pathName = usePathname();
 
-  // The marks come from the server's render; a refetch replaces them until the layout renders new ones (a
-  // router.refresh()), which take over again.
-  const [fetched, setFetched] = useState<{
-    from: number[] | null;
-    ids: number[];
-  } | null>(null);
-  const completedIds =
-    fetched && fetched.from === initialCompletedIds
-      ? fetched.ids
-      : (initialCompletedIds ?? []);
+  // The marks are the server's render plus the latest refetch answer. A learner's progress only grows (no flow deletes a
+  // progress row), so the union is safe: an older answer cannot hide a mark the props carry, and a newer answer is not
+  // dropped when the layout renders new props (a router.refresh()) while it is in flight.
+  const [fetchedIds, setFetchedIds] = useState<number[] | null>(null);
+  const completedIds = [
+    ...new Set([...(initialCompletedIds ?? []), ...(fetchedIds ?? [])]),
+  ];
   const [openChapters, setOpenChapters] = useState<Record<number, boolean>>({});
   const allLessons = chapters.flatMap((c) => c.lessons || []);
 
@@ -60,11 +57,7 @@ export default function SidebarContent({
   // No Realtime (TM-U13 AC6): the marks are read again through the server after a completion in this tab or another
   // one, and when the tab regains focus or visibility. Only the answer of the latest request is applied.
   const latestRequest = useRef(0);
-  const initialRef = useRef(initialCompletedIds);
   const lessonIdsRef = useRef(new Set<number>());
-  useEffect(() => {
-    initialRef.current = initialCompletedIds;
-  }, [initialCompletedIds]);
   useEffect(() => {
     lessonIdsRef.current = new Set(
       chapters.flatMap((chapter) => chapter.lessons ?? []).map((l) => l.id),
@@ -73,13 +66,10 @@ export default function SidebarContent({
   useEffect(() => {
     const refetch = async () => {
       const request = ++latestRequest.current;
-      // The server marks this answer is newer than, taken when it is asked for. The render applies an answer only while
-      // those are still the props, so one asked for before a router.refresh() cannot hide a mark the new props carry.
-      const baseline = initialRef.current;
       try {
         const result = await getCourseProgress(courseSlug);
         if (request !== latestRequest.current || "error" in result) return;
-        setFetched({ from: baseline, ids: result.completedLessonIds });
+        setFetchedIds(result.completedLessonIds);
       } catch {
         // A failed refetch keeps the marks the sidebar has.
       }

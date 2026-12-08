@@ -116,7 +116,7 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
     expect(getCourseProgress).toHaveBeenCalledWith("c");
   });
 
-  it("drops an answer asked for before the server rendered new marks, so it cannot hide a mark they carry", async () => {
+  it("[R1] an answer asked for before the server rendered new marks cannot hide a mark they carry", async () => {
     let resolveOld: (value: unknown) => void = () => {};
     getCourseProgress.mockImplementation(
       () => new Promise((resolve) => (resolveOld = resolve)),
@@ -140,6 +140,44 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
     );
     await act(async () => resolveOld({ completedLessonIds: [] }));
     expect(marked()).toEqual(["Bài một", "Bài hai"]);
+  });
+
+  it("[R7] keeps an answer that arrives after the server rendered new marks, with the marks it adds", async () => {
+    let resolvePending: (value: unknown) => void = () => {};
+    getCourseProgress.mockImplementation(
+      () => new Promise((resolve) => (resolvePending = resolve)),
+    );
+    const { rerender } = render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialCompletedIds={[]}
+      />,
+    );
+    // Another tab's completion starts a refetch; this tab's own router.refresh() then lands with its own completion.
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 12 }));
+    rerender(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialCompletedIds={[11]}
+      />,
+    );
+    await act(async () => resolvePending({ completedLessonIds: [11, 12] }));
+    expect(marked()).toEqual(["Bài một", "Bài hai"]);
+  });
+
+  it("shows the refetched marks when the server read had failed", async () => {
+    getCourseProgress.mockResolvedValue({ completedLessonIds: [12] });
+    render(
+      <SidebarContent
+        chapters={chapters}
+        courseSlug="c"
+        initialCompletedIds={null}
+      />,
+    );
+    act(() => announceProgressSaved({ courseSlug: "c", lessonId: 12 }));
+    await waitFor(() => expect(marked()).toEqual(["Bài hai"]));
   });
 
   it("reads the marks when mounted with refetchOnMount (the mobile menu opening), and not without it", async () => {

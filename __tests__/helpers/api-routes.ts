@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -67,15 +67,15 @@ const out = (name) => require(path.join(root, folder, "backend", name));
 })().catch((error) => { console.error(error); process.exit(1); });
 `;
 
-export function enumerateRoutes(
+// Asynchronous on purpose: a synchronous child process blocked the test's event loop for seconds, the API closed its
+// idle keep-alive socket meanwhile, and the next fetch reused that dead pooled socket (ECONNRESET).
+export async function enumerateRoutes(
   folder: "dist" | "dist-e2e",
   extraEnv: Record<string, string> = {},
-): RouteEnumeration {
+): Promise<RouteEnumeration> {
   // The script goes in through stdin: a multi-line argument does not survive Windows command-line quoting.
-  const result = spawnSync(process.execPath, ["-"], {
+  const child = spawn(process.execPath, ["-"], {
     cwd: root,
-    input: SCRIPT,
-    encoding: "utf8",
     timeout: 60_000,
     env: {
       ...process.env,
@@ -84,12 +84,23 @@ export function enumerateRoutes(
       ROUTES_EXTRA_ENV: JSON.stringify(extraEnv),
     },
   });
-  const line = result.stdout
-    .split("\n")
-    .find((entry) => entry.startsWith("ROUTES:"));
-  if (result.status !== 0 || !line) {
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const status = await new Promise<number | null>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", resolve);
+    child.stdin.end(SCRIPT);
+  });
+  const line = stdout.split("\n").find((entry) => entry.startsWith("ROUTES:"));
+  if (status !== 0 || !line) {
     throw new Error(
-      `Enumerating the routes of ${folder} failed (exit ${result.status}):\n${result.stdout}\n${result.stderr}`,
+      `Enumerating the routes of ${folder} failed (exit ${status}):\n${stdout}\n${stderr}`,
     );
   }
   return JSON.parse(line.slice("ROUTES:".length)) as RouteEnumeration;

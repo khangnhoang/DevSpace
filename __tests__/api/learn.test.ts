@@ -459,9 +459,9 @@ describe("the answers of an enrolled learner and an admin (AC4)", () => {
 });
 
 describe("the routes are not public (G6)", () => {
-  it("[G6] the learn routes are declared private in both builds, and the public set is unchanged", () => {
+  it("[G6] the learn routes are declared private in both builds, and the public set is unchanged", async () => {
     for (const folder of ["dist", "dist-e2e"] as const) {
-      const routes = enumerateRoutes(folder).declared;
+      const routes = (await enumerateRoutes(folder)).declared;
       const learn = routes
         .filter((route) => route.path.startsWith("/api/learn/"))
         .map((route) => `${route.method} ${route.path} ${route.public}`)
@@ -477,16 +477,16 @@ describe("the routes are not public (G6)", () => {
     }
   });
 
-  it("[G6] none of the learn routes is @Sensitive(): a lesson load takes the cached session check", () => {
+  it("[G6] none of the learn routes is @Sensitive(): a lesson load takes the cached session check", async () => {
     for (const folder of ["dist", "dist-e2e"] as const) {
-      const { sensitive } = enumerateRoutes(folder);
+      const { sensitive } = await enumerateRoutes(folder);
       expect(
         sensitive.filter((route) => route.includes("/api/learn/")),
         folder,
       ).toEqual([]);
     }
     // The enumeration does see a marker: the fixture route that carries @Sensitive() is listed.
-    expect(enumerateRoutes("dist-e2e").sensitive).toContain(
+    expect((await enumerateRoutes("dist-e2e")).sensitive).toContain(
       "GET /api/e2e/sensitive",
     );
   });

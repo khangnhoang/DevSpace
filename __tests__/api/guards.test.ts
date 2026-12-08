@@ -58,8 +58,8 @@ async function handled(): Promise<number> {
 }
 
 describe("default deny (AC5)", () => {
-  it("[AC5] the production build registers the public health and course routes and the private session routes", () => {
-    const routes = enumerateRoutes("dist");
+  it("[AC5] the production build registers the public health and course routes and the private session routes", async () => {
+    const routes = await enumerateRoutes("dist");
     // TM-U5 added the learn reads and TM-U13 the enrollment, progress, course-state and dashboard routes: all need a
     // session.
     expect(routes.declared).toEqual([
@@ -96,8 +96,8 @@ describe("default deny (AC5)", () => {
     ]);
   });
 
-  it("[AC5] adding test-only routes does not change the public set", () => {
-    const routes = enumerateRoutes("dist-e2e");
+  it("[AC5] adding test-only routes does not change the public set", async () => {
+    const routes = await enumerateRoutes("dist-e2e");
     const publicRoutes = routes.declared
       .filter((route) => route.public)
       .map((route) => `${route.method} ${route.path}`);
@@ -123,7 +123,7 @@ describe("default deny (AC5)", () => {
   });
 
   it("[AC5] every registered route that is not public refuses a request with no session, and the public ones answer", async () => {
-    const routes = enumerateRoutes("dist-e2e").declared;
+    const routes = (await enumerateRoutes("dist-e2e")).declared;
     for (const route of routes) {
       const query =
         {

@@ -68,26 +68,51 @@ function slowHome(app: NestExpressApplication) {
   });
 }
 
-// Makes one learn route fail for a caller that carries the cookie `e2e-learn-fault=<route>.<kind>`, route being outline,
-// lesson or quiz and kind 500 or malformed (a 200 whose body is not the route's). It answers before the guards, so a
-// browser row can fail the layout's outline read while the page's own read succeeds (TM-U5 AC10), which no other
-// switch can do because both reads carry the same cookies. src/ has nothing like it.
+// Makes one session route fail for a caller that carries the cookie `e2e-learn-fault=<route>.<kind>`, route being a
+// name of FAULT_ROUTES and kind 500 or malformed (the route's own success status with a body that is not the route's).
+// It answers before the guards, so a browser row can fail the layout's outline read while the page's own read
+// succeeds (TM-U5 AC10), or one TM-U13 call while the others answer (TM-U13 AC9), which no other switch can do because
+// every call carries the same cookies. src/ has nothing like it.
+const FAULT_ROUTES: Record<
+  string,
+  { method: string; path: RegExp; success: number }
+> = {
+  outline: { method: "GET", path: /^\/api\/learn\/outline$/, success: 200 },
+  lesson: { method: "GET", path: /^\/api\/learn\/lesson$/, success: 200 },
+  quiz: { method: "GET", path: /^\/api\/learn\/quiz$/, success: 200 },
+  progress: { method: "GET", path: /^\/api\/learn\/progress$/, success: 200 },
+  "progress-write": {
+    method: "POST",
+    path: /^\/api\/learn\/progress$/,
+    success: 200,
+  },
+  enroll: { method: "POST", path: /^\/api\/enrollments$/, success: 201 },
+  me: { method: "GET", path: /^\/api\/courses\/[^/]+\/me$/, success: 200 },
+  continue: {
+    method: "GET",
+    path: /^\/api\/courses\/[^/]+\/continue$/,
+    success: 200,
+  },
+  dashboard: { method: "GET", path: /^\/api\/profile\/courses$/, success: 200 },
+};
+
 function learnFault(app: NestExpressApplication) {
   app.use((request: Request, response: Response, next: NextFunction) => {
-    const match =
-      /(?:^|;\s*)e2e-learn-fault=(outline|lesson|quiz)\.(500|malformed)/.exec(
-        request.headers.cookie ?? "",
-      );
+    const match = /(?:^|;\s*)e2e-learn-fault=([a-z-]+)\.(500|malformed)/.exec(
+      request.headers.cookie ?? "",
+    );
+    const route = match ? FAULT_ROUTES[match[1]] : undefined;
     if (
-      request.method !== "GET" ||
       !match ||
-      request.path !== `/api/learn/${match[1]}`
+      !route ||
+      request.method !== route.method ||
+      !route.path.test(request.path)
     ) {
       next();
       return;
     }
     if (match[2] === "500") response.status(500).json({ message: "fault" });
-    else response.status(200).json({ unexpected: true });
+    else response.status(route.success).json({ unexpected: true });
   });
 }
 

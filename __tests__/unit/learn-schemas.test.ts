@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { learnLessonQuery, learnOutlineQuery } from "../../lib/schemas/learn";
+import {
+  learnLessonQuery,
+  learnOutlineQuery,
+  learnProgressQuery,
+  progressWrite,
+} from "../../lib/schemas/learn";
 
 describe("learn query schemas", () => {
   it("accepts the slugs the /learn URLs carry", () => {
@@ -45,5 +50,54 @@ describe("learn query schemas", () => {
     expect(
       learnOutlineQuery.parse({ course: "a", courseId: "2", userId: "x" }),
     ).toEqual({ course: "a" });
+  });
+});
+
+describe("progress schemas (TM-U13)", () => {
+  it("reads the progress of a course by its slug, as the outline does", () => {
+    expect(learnProgressQuery.parse({ course: "lam-quen-voi-html" })).toEqual({
+      course: "lam-quen-voi-html",
+    });
+    expect(learnProgressQuery.safeParse({ course: "" }).success).toBe(false);
+  });
+
+  it.each(["lesson", "quiz"] as const)(
+    "accepts a completion through the %s path",
+    (via) => {
+      expect(progressWrite.parse({ lessonId: 12, via })).toEqual({
+        lessonId: 12,
+        via,
+      });
+    },
+  );
+
+  it("refuses a missing, non-integer or non-positive lesson id and an unknown path", () => {
+    for (const input of [
+      {},
+      { via: "lesson" },
+      { lessonId: 12 },
+      { lessonId: "12", via: "lesson" },
+      { lessonId: 0, via: "lesson" },
+      { lessonId: -1, via: "quiz" },
+      { lessonId: 1.5, via: "quiz" },
+      { lessonId: 12, via: "exercise" },
+      { lessonId: 12, via: null },
+    ]) {
+      expect(
+        progressWrite.safeParse(input).success,
+        JSON.stringify(input),
+      ).toBe(false);
+    }
+  });
+
+  it("strips a user id the caller sends, so the route can only use the session's", () => {
+    expect(
+      progressWrite.parse({
+        lessonId: 12,
+        via: "lesson",
+        userId: "x",
+        user_id: "y",
+      }),
+    ).toEqual({ lessonId: 12, via: "lesson" });
   });
 });

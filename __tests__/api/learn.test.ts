@@ -459,7 +459,7 @@ describe("the answers of an enrolled learner and an admin (AC4)", () => {
 });
 
 describe("the routes are not public (G6)", () => {
-  it("[G6] the three learn routes are declared private in both builds, and the public set is unchanged", () => {
+  it("[G6] the learn routes are declared private in both builds, and the public set is unchanged", () => {
     for (const folder of ["dist", "dist-e2e"] as const) {
       const routes = enumerateRoutes(folder).declared;
       const learn = routes
@@ -469,12 +469,15 @@ describe("the routes are not public (G6)", () => {
       expect(learn).toEqual([
         "GET /api/learn/lesson false",
         "GET /api/learn/outline false",
+        "GET /api/learn/progress false",
         "GET /api/learn/quiz false",
+        // TM-U13: the progress write is a session route too.
+        "POST /api/learn/progress false",
       ]);
     }
   });
 
-  it("[G6] none of the three learn routes is @Sensitive(): a lesson load takes the cached session check", () => {
+  it("[G6] none of the learn routes is @Sensitive(): a lesson load takes the cached session check", () => {
     for (const folder of ["dist", "dist-e2e"] as const) {
       const { sensitive } = enumerateRoutes(folder);
       expect(

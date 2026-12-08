@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ZodType } from "zod";
-import { courseIdSchema } from "@/lib/schemas/enrollment";
+import {
+  courseIdParam,
+  courseIdSchema,
+  enrollmentBody,
+} from "@/lib/schemas/enrollment";
 import { notificationIdSchema } from "@/lib/schemas/notification";
 import {
   CONTENT_TOO_SHORT_MESSAGE,
@@ -65,6 +69,42 @@ describe("courseIdSchema and notificationIdSchema", () => {
   ])("refuses %s with the generic message", (_label, id) => {
     expect(failureOf(courseIdSchema, id)).toBe(INVALID_INPUT_MESSAGE);
     expect(failureOf(notificationIdSchema, id)).toBe(INVALID_INPUT_MESSAGE);
+  });
+});
+
+describe("enrollment request schemas (TM-U13)", () => {
+  it("takes the course id of the enrollment body and strips everything else, a user id included", () => {
+    expect(
+      enrollmentBody.parse({ courseId: 3, userId: "x", user_id: "y" }),
+    ).toEqual({ courseId: 3 });
+  });
+
+  it.each([{}, { courseId: "3" }, { courseId: 0 }, { courseId: 1.5 }, null])(
+    "refuses the enrollment body %j",
+    (body) => {
+      expect(enrollmentBody.safeParse(body).success).toBe(false);
+    },
+  );
+
+  it.each([
+    ["1", 1],
+    ["42", 42],
+  ])("reads the path id %s as the number %s", (id, value) => {
+    expect(courseIdParam.parse({ id })).toEqual({ id: value });
+  });
+
+  it.each([
+    "0",
+    "01",
+    "-1",
+    "1.5",
+    "abc",
+    "1e3",
+    "",
+    " 1",
+    "99999999999999999999",
+  ])("refuses the path id %j", (id) => {
+    expect(courseIdParam.safeParse({ id }).success).toBe(false);
   });
 });
 

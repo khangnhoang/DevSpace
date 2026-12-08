@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   HttpException,
   Injectable,
@@ -6,16 +7,19 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { Db } from "../db/db.service";
 import { DbService } from "../db/db.service";
 import {
   chapters,
   courses,
   enrollments,
+  exercises,
   lessons,
   profiles,
+  userProgress,
 } from "../db/schema";
+import { pickNextLesson } from "./lesson-order";
 
 export type LearnAccess = {
   user: { id: string };
@@ -60,6 +64,13 @@ export class LearnService {
       .limit(2);
     if (matches.length !== 1) throw new NotFoundException();
     const course = matches[0];
+    const { isAdmin, enrolled } = await this.standing(db, userId, course.id);
+    if (!isAdmin && !enrolled) throw new ForbiddenException();
+    return { user: { id: userId }, course, isAdmin };
+  }
+
+  // The caller's role, read from profiles, and their own enrollment row in the course.
+  private async standing(db: Db, userId: string, courseId: number) {
     const [profile, enrollment] = await Promise.all([
       db
         .select({ role: profiles.role })
@@ -72,14 +83,15 @@ export class LearnService {
         .where(
           and(
             eq(enrollments.userId, userId),
-            eq(enrollments.courseId, course.id),
+            eq(enrollments.courseId, courseId),
           ),
         )
         .limit(1),
     ]);
-    const isAdmin = profile[0]?.role === "admin";
-    if (!isAdmin && enrollment.length === 0) throw new ForbiddenException();
-    return { user: { id: userId }, course, isAdmin };
+    return {
+      isAdmin: profile[0]?.role === "admin",
+      enrolled: enrollment.length > 0,
+    };
   }
 
   // Chapters and their lessons in the order of the page: chapter order, then lesson order with nulls last, then
@@ -200,6 +212,94 @@ export class LearnService {
         lesson: found[0],
         chapters: await this.outline(db, access.course.id),
       };
+    });
+  }
+
+  // The caller's progress in a course for the sidebar and the lesson page (TM-U13), behind the same verdict as the
+  // outline (404, then 403). `completedLessonIds` holds the caller's completed lessons among those the outline lists
+  // (by chapter) and those whose own course_id is the course, as the sidebar marked them. `allowedLesson` is the
+  // learning-order target of getLastAccessedLessonId: among the lessons whose course_id is the course and that have a
+  // chapter, the first not completed, or the last one; null when there is none.
+  async progressFor(userId: string, courseSlug: string) {
+    return this.guarded("learn progress", async (db) => {
+      const access = await this.access(db, userId, courseSlug);
+      const courseId = access.course.id;
+      const [completed, candidates] = await Promise.all([
+        db
+          .select({ lessonId: userProgress.lessonId })
+          .from(userProgress)
+          .innerJoin(lessons, eq(lessons.id, userProgress.lessonId))
+          .leftJoin(chapters, eq(chapters.id, lessons.chapterId))
+          .where(
+            and(
+              eq(userProgress.userId, userId),
+              or(
+                eq(lessons.courseId, courseId),
+                eq(chapters.courseId, courseId),
+              ),
+            ),
+          )
+          .orderBy(asc(userProgress.lessonId)),
+        db
+          .select({
+            id: lessons.id,
+            slug: lessons.slug,
+            orderIndex: lessons.orderIndex,
+            createdAt: lessons.createdAt,
+            chapterOrder: chapters.orderIndex,
+          })
+          .from(lessons)
+          .innerJoin(chapters, eq(chapters.id, lessons.chapterId))
+          .where(eq(lessons.courseId, courseId))
+          .orderBy(asc(lessons.id)),
+      ]);
+      const completedLessonIds = completed.map((row) => row.lessonId);
+      const allowed = pickNextLesson(candidates, new Set(completedLessonIds));
+      return {
+        completedLessonIds,
+        allowedLesson: allowed ? { id: allowed.id, slug: allowed.slug } : null,
+      };
+    });
+  }
+
+  // A completion (TM-U13, unit decision 1): the lesson is looked up (404), its own course_id is the course the caller
+  // must be enrolled in or administer (403), and the user is the session's (G1). `lesson` saves only a lesson without
+  // exercises and reports the exercises otherwise, as checkAndSaveProgress did; `quiz` saves only a lesson with
+  // exercises (409 otherwise), ungraded until TM-U15 replaces it (TM-P6). The insert conflicts on (user_id, lesson_id),
+  // so a repeat saves nothing new and still answers saved (G2).
+  async recordProgress(
+    userId: string,
+    lessonId: number,
+    via: "lesson" | "quiz",
+  ) {
+    return this.guarded("learn progress write", async (db) => {
+      const [lesson] = await db
+        .select({ courseId: lessons.courseId })
+        .from(lessons)
+        .where(eq(lessons.id, lessonId))
+        .limit(1);
+      if (!lesson) throw new NotFoundException();
+      const { isAdmin, enrolled } = await this.standing(
+        db,
+        userId,
+        lesson.courseId,
+      );
+      if (!isAdmin && !enrolled) throw new ForbiddenException();
+      const exercise = await db
+        .select({ lessonId: exercises.lessonId })
+        .from(exercises)
+        .where(eq(exercises.lessonId, lessonId))
+        .limit(1);
+      const hasExercise = exercise.length > 0;
+      if (via === "lesson" && hasExercise) return { saved: false, hasExercise };
+      if (via === "quiz" && !hasExercise) throw new ConflictException();
+      // Plain SQL: the query builder would list every column with DEFAULT, and this role inserts only the two it names.
+      await db.execute(
+        sql`insert into public.user_progress (user_id, lesson_id)
+            values (${userId}::uuid, ${lessonId})
+            on conflict (user_id, lesson_id) do nothing`,
+      );
+      return { saved: true, hasExercise };
     });
   }
 

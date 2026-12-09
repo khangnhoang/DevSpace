@@ -112,13 +112,15 @@ describe("CompleteLessonBtn (TM-U13 AC3, AC9)", () => {
       // Still on the page for 1.5 s: more presses change nothing.
       for (let i = 0; i < 3; i += 1) await act(async () => button.click());
       expect(button).toBeDisabled();
-      // One burst calls confetti twice per 250 ms tick; a second burst would exceed this bound.
+      expect(push).not.toHaveBeenCalled();
+      // One burst calls confetti twice per 250 ms tick, 6 ticks in the 1.5 s before the finish page: 12 calls, where none
+      // means no burst and 24 or more a second one.
       await act(async () => vi.advanceTimersByTime(1500));
       expect(completeLesson).toHaveBeenCalledTimes(1);
       expect(toast.success).toHaveBeenCalledTimes(1);
       expect(push).toHaveBeenCalledTimes(1);
       expect(push).toHaveBeenCalledWith("/learn/c/finish");
-      expect(confetti.mock.calls.length).toBeLessThanOrEqual(2 * (1500 / 250));
+      expect(confetti).toHaveBeenCalledTimes(2 * (1500 / 250));
     } finally {
       vi.useRealTimers();
     }

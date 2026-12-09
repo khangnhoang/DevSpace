@@ -30,6 +30,7 @@
 //   [T20] failure: a failed dashboard read shows the message instead of an empty list (AC9)
 //   [T21] failure: a failed continue read shows the course page's retry state (AC9)
 //   [T22] persistence, layout: at 375px the mobile menu opened after a completion in another tab shows its mark (AC6)
+//   [T23] persistence: after a completion moves to the next lesson in the page, that lesson's button is enabled and saves
 import type { Locator, Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../helpers/e2e-env";
 import { authFile } from "./accounts";
@@ -691,6 +692,27 @@ test.describe("learning order, sidebar marks and continue (TM-U13)", () => {
       ),
     ).toBe("kept");
     await expect(other).toHaveURL(new RegExp(`${firstUrl}$`));
+    expect(browserRequests()).toEqual([]);
+  });
+
+  test("[T23] after a completion moves to the next lesson, its button is enabled and a press saves it and opens the finish page", async ({
+    page,
+  }) => {
+    const fixture = await createTwoLessonCourseFixture();
+    const browserRequests = watchLearningRequests(page.context());
+    await page.goto(`/learn/${fixture.slug}/${fixture.first.slug}`);
+    await page.getByRole("button", { name: COMPLETE }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/learn/${fixture.slug}/${fixture.second.slug}$`),
+    );
+    await expect(page.getByText(fixture.second.content)).toBeVisible();
+
+    // The router keeps the page's instances across lessons: the first lesson's lock must not reach this button.
+    const next = page.getByRole("button", { name: COMPLETE });
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect.poll(() => studentProgressOf(fixture.second.id)).toBe(1);
+    await expect(page).toHaveURL(new RegExp(`/learn/${fixture.slug}/finish$`));
     expect(browserRequests()).toEqual([]);
   });
 

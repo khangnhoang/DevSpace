@@ -23,7 +23,9 @@ export default function CompleteLessonBtn({
 }: Props) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
-  // A second press before the state update lands is ignored; the server is repeat-safe anyway.
+  // A second press before the state update lands is ignored; the server is repeat-safe anyway. After an answer that
+  // leaves the page the lock is kept until it does: the finish page opens 1.5 s later, and a press in between would
+  // save again and repeat the toast and the confetti.
   const inFlight = useRef(false);
 
   const fireConfetti = () => {
@@ -59,6 +61,7 @@ export default function CompleteLessonBtn({
     if (inFlight.current) return;
     inFlight.current = true;
     setIsLoading(true);
+    let leaving = false;
 
     try {
       // The user is the session's: the server action forwards to the API, which checks access to the lesson's course.
@@ -74,11 +77,13 @@ export default function CompleteLessonBtn({
         // Redirect sang trang làm bài tập (Quiz)
         // Giả sử đường dẫn quiz của bạn là /learn/[course]/[lesson]/quiz
         // Bạn thay đường dẫn bên dưới cho đúng với router của bạn nhé
+        leaving = true;
         router.push(`/learn/${courseSlug}/${currentLessonSlug}/quiz`);
         return; // Dừng lại, không chạy logic bên dưới
       }
 
       if (result.saved) {
+        leaving = true;
         announceProgressSaved({ courseSlug, lessonId });
         toast.success("Đã hoàn thành bài học!");
         router.refresh();
@@ -95,8 +100,10 @@ export default function CompleteLessonBtn({
       console.error(error);
       toast.error("Lỗi hệ thống");
     } finally {
-      inFlight.current = false;
-      setIsLoading(false);
+      if (!leaving) {
+        inFlight.current = false;
+        setIsLoading(false);
+      }
     }
   };
 

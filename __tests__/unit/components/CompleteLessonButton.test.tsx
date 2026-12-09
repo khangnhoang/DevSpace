@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CompleteLessonBtn from "@/app/components/CompleteLessonButton";
@@ -24,7 +24,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh, push }),
 }));
 vi.mock("sonner", () => ({ toast }));
-vi.mock("canvas-confetti", () => ({ default: vi.fn() }));
+const { confetti } = vi.hoisted(() => ({ confetti: vi.fn() }));
+vi.mock("canvas-confetti", () => ({ default: confetti }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -98,5 +99,63 @@ describe("CompleteLessonBtn (TM-U13 AC3, AC9)", () => {
     expect(completeLesson).toHaveBeenCalledTimes(1);
     release({ saved: true, hasExercise: false });
     await waitFor(() => expect(push).toHaveBeenCalled());
+  });
+
+  it("[BUG-01] on the last lesson, presses before the finish page opens save once, toast once and fire confetti once", async () => {
+    vi.useFakeTimers();
+    try {
+      completeLesson.mockResolvedValue({ saved: true, hasExercise: false });
+      renderButton(null);
+      const button = screen.getByRole("button");
+      await act(async () => button.click());
+      expect(completeLesson).toHaveBeenCalledTimes(1);
+      // Still on the page for 1.5 s: more presses change nothing.
+      for (let i = 0; i < 3; i += 1) await act(async () => button.click());
+      expect(button).toBeDisabled();
+      // One burst calls confetti twice per 250 ms tick; a second burst would exceed this bound.
+      await act(async () => vi.advanceTimersByTime(1500));
+      expect(completeLesson).toHaveBeenCalledTimes(1);
+      expect(toast.success).toHaveBeenCalledTimes(1);
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(push).toHaveBeenCalledWith("/learn/c/finish");
+      expect(confetti.mock.calls.length).toBeLessThanOrEqual(2 * (1500 / 250));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[BUG-01] a saved completion keeps the button locked until the next lesson opens", async () => {
+    completeLesson.mockResolvedValue({ saved: true, hasExercise: false });
+    renderButton();
+    const button = screen.getByRole("button");
+    await act(async () => button.click());
+    await act(async () => button.click());
+    expect(button).toBeDisabled();
+    expect(completeLesson).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("[BUG-01] a lesson with exercises keeps the button locked until its quiz opens", async () => {
+    completeLesson.mockResolvedValue({ saved: false, hasExercise: true });
+    renderButton();
+    const button = screen.getByRole("button");
+    await act(async () => button.click());
+    await act(async () => button.click());
+    expect(completeLesson).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it("a thrown save shows the system error and can be pressed again", async () => {
+    completeLesson.mockRejectedValueOnce(new Error("network"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    renderButton(null);
+    const button = screen.getByRole("button");
+    await act(async () => button.click());
+    expect(toast.error).toHaveBeenCalledWith("Lỗi hệ thống");
+    expect(button).toBeEnabled();
+    completeLesson.mockResolvedValueOnce({ saved: true, hasExercise: false });
+    await act(async () => button.click());
+    expect(completeLesson).toHaveBeenCalledTimes(2);
   });
 });

@@ -794,11 +794,16 @@ describe("devspace_api role", () => {
       new Map(
         (
           await owner.query(
-            `select 'column ' || c.relnamespace::regnamespace || '.' || c.relname || '.' || t.attname as key, t.attacl::text as acl
+            // Entries sorted, because a revoke and re-grant moves a grantee to the end of an ACL shared with another
+            // grantee (enrollments.user_id and course_id hold devspace_api and, since TM-U13 AC12, authenticated).
+            `select 'column ' || c.relnamespace::regnamespace || '.' || c.relname || '.' || t.attname as key,
+                    (select string_agg(e::text, ',' order by e::text) from unnest(t.attacl) e) as acl
              from pg_attribute t join pg_class c on c.oid = t.attrelid
              where t.attacl is not null and c.relnamespace = 'public'::regnamespace
-             union all select 'class ' || c.relname, c.relacl::text from pg_class c where c.relnamespace = 'public'::regnamespace
-             union all select 'schema ' || n.nspname, n.nspacl::text from pg_namespace n`,
+             union all select 'class ' || c.relname, (select string_agg(e::text, ',' order by e::text) from unnest(c.relacl) e)
+               from pg_class c where c.relnamespace = 'public'::regnamespace
+             union all select 'schema ' || n.nspname, (select string_agg(e::text, ',' order by e::text) from unnest(n.nspacl) e)
+               from pg_namespace n`,
           )
         ).rows.map((row) => [row.key as string, row.acl as string | null]),
       );

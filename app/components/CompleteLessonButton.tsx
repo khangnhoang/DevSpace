@@ -119,7 +119,7 @@ export default function CompleteLessonBtn({
       onClick={handleFinishLesson}
       disabled={isLoading}
       aria-busy={isLoading}
-      className="cursor-pointer text-left border border-gray-300 text-black rounded-md p-4 enabled:hover:bg-blue-500 enabled:hover:text-white enabled:hover:border-blue-500 disabled:cursor-wait disabled:opacity-60 flex items-center gap-2 transition-colors justify-center min-w-[140px]"
+      className="cursor-pointer text-left border border-gray-300 text-black rounded-md p-4 enabled:hover:bg-blue-500 enabled:hover:text-white enabled:hover:border-blue-500 disabled:cursor-default disabled:opacity-60 flex items-center gap-2 transition-colors justify-center min-w-[140px]"
     >
       {isLoading ? (
         <Loader2 className="animate-spin" size={26} />

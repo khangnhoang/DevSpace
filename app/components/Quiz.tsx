@@ -249,7 +249,7 @@ export default function Quiz({
                 <button
                   onClick={handleNextQuestion}
                   disabled={isSaving}
-                  className="flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold text-white bg-green-600 enabled:hover:bg-green-700 disabled:cursor-wait disabled:opacity-60 shadow-md transition-all animate-in fade-in slide-in-from-right-2"
+                  className="flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold text-white bg-green-600 enabled:hover:bg-green-700 disabled:cursor-default disabled:opacity-60 shadow-md transition-all animate-in fade-in slide-in-from-right-2"
                 >
                   {isLastQuestion ? "Hoàn thành bài học" : "Câu tiếp theo"}
                   <ArrowRight size={18} />

@@ -187,4 +187,18 @@ describe("CompleteLessonBtn (TM-U13 AC3, AC9)", () => {
     await act(async () => screen.getByRole("button").click());
     expect(push).toHaveBeenCalledWith("/learn/c%20d/intro%23practice/quiz");
   });
+
+  it("[BUG-02] marks the button busy while a save is pending, and not busy again after a failure", async () => {
+    let release: (value: unknown) => void = () => {};
+    completeLesson.mockImplementationOnce(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    renderButton();
+    const button = screen.getByRole("button");
+    expect(button).toHaveAttribute("aria-busy", "false");
+    await act(async () => button.click());
+    expect(button).toHaveAttribute("aria-busy", "true");
+    await act(async () => release({ error: "Không thể lưu tiến độ." }));
+    expect(button).toHaveAttribute("aria-busy", "false");
+  });
 });

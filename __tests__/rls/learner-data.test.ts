@@ -442,17 +442,6 @@ describe("direct privileges on enrollments and user_progress (TM-U13 AC12)", () 
   ];
   const TABLE_KINDS =
     "SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN";
-  // The baseline grants ALL on both tables to these four roles; on PostgreSQL 17 ALL includes MAINTAIN.
-  const ALL = [
-    "DELETE",
-    "INSERT",
-    "MAINTAIN",
-    "REFERENCES",
-    "SELECT",
-    "TRIGGER",
-    "TRUNCATE",
-    "UPDATE",
-  ];
 
   const body = async (folder: "migrations" | "rollbacks", file: string) =>
     (
@@ -489,43 +478,45 @@ describe("direct privileges on enrollments and user_progress (TM-U13 AC12)", () 
   }
 
   // The direct ACLs as stored: table entries by grantee, and the column entries of every grantee.
+  // The direct ACLs as stored, every aclitem in full (grantee, privileges, grant option `*` and grantor), sorted so
+  // the order a revoke and re-grant leaves does not matter; table and column ACLs of both tables, devspace_api's
+  // column grants included. A null table ACL (default privileges) stays null and an explicit empty one is `[]`.
   async function direct(client: pg.Client) {
-    const tables = await client.query(
-      `select c.relname || ' ' || coalesce(g.rolname, 'PUBLIC') as entry, array_agg(x.privilege_type order by x.privilege_type) as kinds
-       from pg_class c cross join aclexplode(c.relacl) x left join pg_roles g on g.oid = x.grantee
+    const rows = await client.query(
+      `select c.relname as key,
+              case when c.relacl is null then null else array(select e::text from unnest(c.relacl) e order by 1) end as acl
+       from pg_class c
        where c.oid in ('public.enrollments'::regclass, 'public.user_progress'::regclass)
-       group by 1 order by 1`,
-    );
-    const columns = await client.query(
-      `select distinct c.relname || '.' || a.attname || ' ' || coalesce(g.rolname, 'PUBLIC') || ' ' || x.privilege_type as entry
-       from pg_attribute a join pg_class c on c.oid = a.attrelid cross join aclexplode(a.attacl) x left join pg_roles g on g.oid = x.grantee
-       where c.oid in ('public.enrollments'::regclass, 'public.user_progress'::regclass) and g.rolname is distinct from 'devspace_api'
+       union all
+       select c.relname || '.' || a.attname,
+              array(select e::text from unnest(a.attacl) e order by 1)
+       from pg_attribute a join pg_class c on c.oid = a.attrelid
+       where c.oid in ('public.enrollments'::regclass, 'public.user_progress'::regclass)
+         and a.attnum > 0 and not a.attisdropped and a.attacl is not null
        order by 1`,
     );
-    return {
-      tables: Object.fromEntries(
-        tables.rows.map((row) => [row.entry, row.kinds]),
-      ),
-      columns: columns.rows.map((row) => row.entry),
-    };
+    return Object.fromEntries(rows.rows.map((row) => [row.key, row.acl]));
   }
 
+  // Explicit membership of the two tables in supabase_realtime, with any column list (prattrs) or row filter (prqual):
+  // a publication of some columns or rows only is a different state from the baseline's whole table.
   async function published(client: pg.Client) {
+    const publication = await client.query(
+      "select puballtables from pg_publication where pubname = 'supabase_realtime'",
+    );
     expect(
-      (
-        await client.query(
-          "select 1 from pg_publication where pubname = 'supabase_realtime'",
-        )
-      ).rows,
-      "the publication exists",
-    ).toHaveLength(1);
+      publication.rows,
+      "the publication exists and lists its tables explicitly",
+    ).toEqual([{ puballtables: false }]);
     return (
       await client.query(
-        `select tablename from pg_publication_tables
-         where pubname = 'supabase_realtime' and schemaname = 'public' and tablename in ('enrollments', 'user_progress')
+        `select c.relname as table, r.prattrs::text as columns, pg_get_expr(r.prqual, r.prrelid) as filter
+         from pg_publication_rel r join pg_publication p on p.oid = r.prpubid join pg_class c on c.oid = r.prrelid
+         where p.pubname = 'supabase_realtime'
+           and r.prrelid in ('public.enrollments'::regclass, 'public.user_progress'::regclass)
          order by 1`,
       )
-    ).rows.map((row) => row.tablename as string);
+    ).rows;
   }
 
   it("[D1] anon holds nothing and authenticated only SELECT (user_id, course_id) on enrollments", async () => {
@@ -547,32 +538,51 @@ describe("direct privileges on enrollments and user_progress (TM-U13 AC12)", () 
   });
 
   it("[D3] the rollback restores the baseline ACLs and publication, replayed in a transaction that is rolled back", async () => {
-    const baselineTables = {
-      "enrollments anon": ALL,
-      "enrollments authenticated": ALL,
-      "enrollments postgres": ALL,
-      "enrollments service_role": ALL,
-      "user_progress anon": ALL,
-      "user_progress authenticated": ALL,
-      "user_progress postgres": ALL,
-      "user_progress service_role": ALL,
+    // The baseline grants ALL on both tables to these four roles (grantor postgres, no grant option; on PostgreSQL 17
+    // ALL includes MAINTAIN, `m`), and the TM-U5 and TM-U13 additive migrations grant devspace_api its columns;
+    // anon and authenticated hold no column ACL.
+    const full = (role: string) => `${role}=arwdDxtm/postgres`;
+    const baselineAcl = [
+      "anon",
+      "authenticated",
+      "postgres",
+      "service_role",
+    ].map(full);
+    const baseline = {
+      enrollments: baselineAcl,
+      "enrollments.course_id": ["devspace_api=ar/postgres"],
+      "enrollments.created_at": ["devspace_api=r/postgres"],
+      "enrollments.user_id": ["devspace_api=ar/postgres"],
+      user_progress: baselineAcl,
+      "user_progress.completed_at": ["devspace_api=r/postgres"],
+      "user_progress.lesson_id": ["devspace_api=ar/postgres"],
+      "user_progress.user_id": ["devspace_api=ar/postgres"],
     };
     await withPg(async (client) => {
       const committed = await direct(client);
-      expect(
-        committed.tables["enrollments anon"],
-        "the committed state is the restricted one",
-      ).toBeUndefined();
+      expect(committed, "the committed state is the restricted one").toEqual({
+        ...baseline,
+        enrollments: ["postgres", "service_role"].map(full),
+        "enrollments.course_id": [
+          "authenticated=r/postgres",
+          "devspace_api=ar/postgres",
+        ],
+        "enrollments.user_id": [
+          "authenticated=r/postgres",
+          "devspace_api=ar/postgres",
+        ],
+        user_progress: ["postgres", "service_role"].map(full),
+      });
+      expect(await published(client)).toEqual([]);
       await client.query("begin");
       try {
         await client.query(
           await body("rollbacks", `${closeMigration}.down.sql`),
         );
-        expect(await direct(client)).toEqual({
-          tables: baselineTables,
-          columns: [],
-        });
-        expect(await published(client)).toEqual(["user_progress"]);
+        expect(await direct(client)).toEqual(baseline);
+        expect(await published(client)).toEqual([
+          { table: "user_progress", columns: null, filter: null },
+        ]);
         expect((await effective(client)).tables).toEqual([
           "anon.enrollments",
           "anon.user_progress",

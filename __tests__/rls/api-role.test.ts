@@ -796,13 +796,15 @@ describe("devspace_api role", () => {
           await owner.query(
             // Entries sorted, because a revoke and re-grant moves a grantee to the end of an ACL shared with another
             // grantee (enrollments.user_id and course_id hold devspace_api and, since TM-U13 AC12, authenticated).
+            // A null ACL (default privileges) stays null and an explicit empty one reads `{}`, so a change between them
+            // is still seen.
             `select 'column ' || c.relnamespace::regnamespace || '.' || c.relname || '.' || t.attname as key,
-                    (select string_agg(e::text, ',' order by e::text) from unnest(t.attacl) e) as acl
+                    case when t.attacl is null then null else '{' || array_to_string(array(select e::text from unnest(t.attacl) e order by 1), ',') || '}' end as acl
              from pg_attribute t join pg_class c on c.oid = t.attrelid
              where t.attacl is not null and c.relnamespace = 'public'::regnamespace
-             union all select 'class ' || c.relname, (select string_agg(e::text, ',' order by e::text) from unnest(c.relacl) e)
+             union all select 'class ' || c.relname, case when c.relacl is null then null else '{' || array_to_string(array(select e::text from unnest(c.relacl) e order by 1), ',') || '}' end
                from pg_class c where c.relnamespace = 'public'::regnamespace
-             union all select 'schema ' || n.nspname, (select string_agg(e::text, ',' order by e::text) from unnest(n.nspacl) e)
+             union all select 'schema ' || n.nspname, case when n.nspacl is null then null else '{' || array_to_string(array(select e::text from unnest(n.nspacl) e order by 1), ',') || '}' end
                from pg_namespace n`,
           )
         ).rows.map((row) => [row.key as string, row.acl as string | null]),

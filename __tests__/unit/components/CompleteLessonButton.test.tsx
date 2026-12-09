@@ -174,13 +174,13 @@ describe("CompleteLessonBtn (TM-U13 AC3, AC9)", () => {
     },
   );
 
-  it("[R13a] the quiz path encodes the course and lesson slugs", async () => {
+  it("[R14] the quiz path keeps the already-encoded course param and encodes the stored lesson slug", async () => {
     completeLesson.mockResolvedValue({ saved: false, hasExercise: true });
     render(
       <CompleteLessonBtn
         lessonId={7}
         nextLessonSlug={null}
-        courseSlug="c d"
+        courseSlug="c%20d"
         currentLessonSlug="intro#practice"
       />,
     );

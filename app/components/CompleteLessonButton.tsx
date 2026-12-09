@@ -57,9 +57,10 @@ export default function CompleteLessonBtn({
     }, 250);
   };
 
-  // A slug is free text (a `#` or `?` would otherwise turn the push into a hash or query change on this page, which
-  // the lock below would leave disabled), so each segment is encoded.
-  const coursePath = `/learn/${encodeURIComponent(courseSlug)}`;
+  // courseSlug is the page's route param, which Next passes already encoded; the lesson slugs are stored text, raw,
+  // so they are encoded here (a `#` or `?` would otherwise turn the push into a hash or query change on this page,
+  // which the lock below would leave disabled).
+  const coursePath = `/learn/${courseSlug}`;
 
   const handleFinishLesson = async () => {
     if (inFlight.current) return;

@@ -90,7 +90,7 @@ Main, implementor and reviewer are assigned responsibilities, not privileges inf
 
 Each of these is a separate grant from the Owner; one never implies another, and a grant for one task does not carry to the next:
 
-- commit, push, PR creation or update, merge, branch deletion. A PR creation or update grant also covers writing that PR's CI result into its body (`git-pr-workflow`, `pr-and-ci.md`), and nothing else;
+- commit, push, PR creation or update, merge, branch deletion. A PR creation or update grant also covers writing that PR's CI result into its body (`git-pr-workflow`, `pr-and-ci.md`), and nothing else. A merge grant also covers deleting the local branch of the PR just merged, once `main` contains it; GitHub deletes the merged remote head branch by the repository setting. Deleting any other branch stays a grant of its own;
 - applying a migration is two grants, *prepare* (the dry run) and *apply*, in the order `supabase-migration` ("Hosted apply") gives; any other write to the hosted database is a grant of its own;
 - restoring a hosted backup into the scratch stack: Main runs `npm run backup:check` and, for one named backup, reads hosted counts and metadata only (`count(*)` of tables, the migration list and the hosted service versions, no rows), after checking that the linked project ref is `lkvxxrxojjlkchzzqidu`. The Owner takes the backup (the dump and the Storage download) themself in their own terminal; no agent runs those steps;
 - CI fixing that needs a push; the grant covers only the edit, validate, commit and push actions the Owner named;

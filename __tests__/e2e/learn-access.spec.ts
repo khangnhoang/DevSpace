@@ -1,17 +1,20 @@
 // Test plan
 // Goal: the /learn pages read the access verdict, the lesson and the outline through the API and keep every redirect,
-//   not-found screen and value of the Supabase reads they replace (TM-U5 AC1 to AC3, AC6, AC10, AC11).
+//   not-found screen and value of the Supabase reads they replace (TM-U5 AC1 to AC3, AC6, AC10, AC11); TM-U13 adds the
+//   caller's progress, read once on the server for the layout's sidebar marks and the page's learning-order check
+//   (TM-U13 AC6, AC9).
 // Layer: e2e (Next on 3100, the e2e API on 3101, both under the server guard). The API's request record says which
 //   calls reached it; the e2e API's `e2e-learn-fault` cookie (backend/e2e/main.ts) fails one learn route.
-// Data: the seed users (student enrolled in course 2, learner enrolled nowhere, admin) and the seed course 2 (lesson 3
-//   with exercises, lesson 4 without). No row writes data.
+// Data: the seed users (student enrolled in course 2 with lesson 3 done, learner enrolled nowhere, admin) and the seed
+//   course 2 (lesson 3 with exercises, lesson 4 without). No row writes data.
 // Invariants: an outage is never a redirect and renders no lesson content; a refusal renders no lesson content.
-//   [LA1] persistence: an enrolled student's lesson, its navigation, sidebar order and quiz link
+//   [LA1] persistence: an enrolled student's lesson, its navigation, sidebar order, quiz link and completion mark
 //   [LA2] permission: an admin who is not enrolled opens a lesson the learning-order check would turn a student away from
 //   [LA3] permission, redirect: a visitor and a learner not enrolled are sent away from the lesson, quiz and finish pages
 //   [LA4] permission: an unknown course or a lesson outside the course shows the not-found lesson screen
 //   [LA5] request record: a render of a lesson and of a quiz reads through /api/learn and makes no non-GET call
-//   [LA6] failure: an API 5xx or a malformed 200 shows the message and no redirect, and a failed outline leaves the page
+//   [LA6] failure: an API 5xx or a malformed 200 shows the message and no redirect, and a failed outline leaves the page;
+//       a failed progress read shows the message and the outline without marks (TM-U13 AC9)
 //   [LA7] permission: the finish page is gated and shows the completion screen to an enrolled learner and an admin
 import type { Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../helpers/e2e-env";
@@ -35,7 +38,7 @@ const anonymous = { cookies: [], origins: [] };
 test.describe("enrolled student", () => {
   test.use({ storageState: authFile("student") });
 
-  test("[LA1] sees the lesson, its next link, the outline in order and the exercise link of the lesson that has exercises", async ({
+  test("[LA1] sees the lesson, its next link, the outline in order, the exercise link of the lesson that has exercises and the mark of the lesson done, from the first render", async ({
     page,
   }) => {
     await page.goto(LESSON_URL);
@@ -69,6 +72,13 @@ test.describe("enrolled student", () => {
     await expect(
       sidebar.locator(`a[href="/learn/${COURSE}/${SECOND}/quiz"]`),
     ).toHaveCount(0);
+    // TM-U13 AC6: the mark comes from the layout's server read of the progress (lesson 3 is done in the seed).
+    await expect(
+      sidebar.locator(`a[href="${LESSON_URL}"] svg.lucide-check`),
+    ).toHaveCount(1);
+    await expect(
+      sidebar.locator(`a[href="/learn/${COURSE}/${SECOND}"] svg.lucide-check`),
+    ).toHaveCount(0);
   });
 
   test("[LA4] a lesson slug that is not in the course, also one that exists in another course, shows the not-found lesson screen, on the lesson and the quiz page", async ({
@@ -89,7 +99,7 @@ test.describe("enrolled student", () => {
     }
   });
 
-  test("[LA5] a render of a lesson page and of a quiz page reads the API with GET only, and the lesson page asks for the lesson and the outline once each", async ({
+  test("[LA5] a render of a lesson page and of a quiz page reads the API with GET only, and the lesson page asks for the lesson, the outline and the progress once each", async ({
     page,
     serverRecords,
   }) => {
@@ -104,7 +114,12 @@ test.describe("enrolled student", () => {
       lessonCalls
         .map((call) => `${call.method} ${call.path} ${call.status}`)
         .sort(),
-    ).toEqual(["GET /api/learn/lesson 200", "GET /api/learn/outline 200"]);
+    ).toEqual([
+      "GET /api/learn/lesson 200",
+      "GET /api/learn/outline 200",
+      // TM-U13: the caller's progress, which the layout and the page share in one call.
+      "GET /api/learn/progress 200",
+    ]);
 
     const before = serverRecords.apiCalls().length;
     await page.goto(`${LESSON_URL}/quiz`);
@@ -117,7 +132,11 @@ test.describe("enrolled student", () => {
       quizCalls
         .map((call) => `${call.method} ${call.path} ${call.status}`)
         .sort(),
-    ).toEqual(["GET /api/learn/outline 200", "GET /api/learn/quiz 200"]);
+    ).toEqual([
+      "GET /api/learn/outline 200",
+      "GET /api/learn/progress 200",
+      "GET /api/learn/quiz 200",
+    ]);
     expect(
       serverRecords.apiCalls().filter((call) => call.method !== "GET"),
       "a render writes nothing through the API",
@@ -152,7 +171,10 @@ test.describe("enrolled student", () => {
     await page.goto(`${LESSON_URL}/quiz`);
     await expect(page.getByText(UNAVAILABLE)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${LESSON_URL}/quiz$`));
-    await expect(page.getByText("Bài tập thực hành")).toHaveCount(0);
+    // The page's own content (the inner main); the layout's sidebar, which names the quiz link the same way, may render.
+    await expect(
+      page.locator("main main").getByText("Bài tập thực hành"),
+    ).toHaveCount(0);
   });
 
   test("[LA6] when only the layout's outline read fails the lesson still renders and the sidebar is absent", async ({
@@ -183,7 +205,26 @@ test.describe("enrolled student", () => {
     );
   });
 
-  test("[LA7] sees the completion screen of the finish page with the student's name and the sidebar, from one outline call that the layout and the page share", async ({
+  for (const kind of ["500", "malformed"]) {
+    test(`[LA6] a progress read answered by ${kind === "500" ? "an API 500" : "a malformed 200"} shows the message, no lesson content, no redirect, and the outline without marks`, async ({
+      page,
+    }) => {
+      await fault(page, `progress.${kind}`);
+      await page.goto(`/learn/${COURSE}/${SECOND}`);
+      await expect(page.getByText(UNAVAILABLE)).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/learn/${COURSE}/${SECOND}$`));
+      await expect(
+        page.getByText("Viết hàm với function và lặp bằng for."),
+      ).toHaveCount(0);
+      const sidebar = page.locator("div.lg\\:block").first();
+      await expect(
+        sidebar.getByText("Chương 1: Nền tảng JavaScript"),
+      ).toBeVisible();
+      await expect(sidebar.locator("svg.lucide-check")).toHaveCount(0);
+    });
+  }
+
+  test("[LA7] sees the completion screen of the finish page with the student's name and the sidebar, from one outline call that the layout and the page share and the layout's progress call", async ({
     page,
     serverRecords,
   }) => {
@@ -203,8 +244,9 @@ test.describe("enrolled student", () => {
       serverRecords
         .apiCalls()
         .filter((call) => call.path.startsWith("/api/learn/"))
-        .map((call) => `${call.method} ${call.path} ${call.status}`),
-    ).toEqual(["GET /api/learn/outline 200"]);
+        .map((call) => `${call.method} ${call.path} ${call.status}`)
+        .sort(),
+    ).toEqual(["GET /api/learn/outline 200", "GET /api/learn/progress 200"]);
   });
 });
 

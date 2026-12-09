@@ -5,10 +5,11 @@
 // Layer: e2e. Next on 3100 and the e2e build of the API on 3101, both under the server guard. The rows use the
 //   test-only fixtures (page.e2e.tsx and its action in the e2e Next build, backend/e2e in the e2e API build): they exist
 //   in no production build (AC20).
-// Subject: AC10, AC11, AC16 of the TM-U3 plan.
-// Data: the saved student session (read-only here) and one fixture user whose session is refreshed (a refresh rotates
-//   the refresh token, which would revoke a saved session another row still uses). The API's own request record says
-//   which calls reached it.
+// Subject: AC10, AC11, AC16 of the TM-U3 plan; TM-U13's topology rows ([T6]: a real write action through the helper).
+// Data: the saved student session (read-only here), one fixture user whose session is refreshed (a refresh rotates
+//   the refresh token, which would revoke a saved session another row still uses), and in [T6] one fixture course the
+//   student is enrolled in, whose single lesson's progress the row writes. The API's own request record says which
+//   calls reached it.
 // Invariants: a refused write never reaches a handler (it is not in the record or it is a 403); no row prints a token;
 //   a signed-in GET render makes no non-GET call to the API.
 import { createHash } from "node:crypto";
@@ -23,10 +24,15 @@ import { readTestStack } from "../../scripts/test-stack/read.mjs";
 import { E2E_API_ORIGIN, E2E_ORIGIN } from "../helpers/e2e-env";
 import { authFile } from "./accounts";
 import { expect, test } from "./fixtures";
-import { createUserFixture } from "./service-role";
+import {
+  createLearningCourseFixture,
+  createUserFixture,
+  studentProgressOf,
+} from "./service-role";
 
 const root = join(__dirname, "../..");
 const FIXTURE_ACTIONS = "app/e2e-fixture/fixture-actions.ts";
+const PROGRESS_ACTIONS = "app/action/progress.ts";
 const sha256 = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
@@ -266,6 +272,50 @@ test.describe("through the rewrite (AC10, AC11)", () => {
     );
     expect(refusal.body).not.toContain("201");
     expect(writes(), "the refused call never reached the API").toBe(before);
+  });
+
+  test("[T6] a real write action (lesson completion) is refused from another origin with no API call and no row, then passes from the app's origin through the helper", async ({
+    callAction,
+    callActionRefused,
+    serverRecords,
+  }) => {
+    const fixture = await createLearningCourseFixture(0);
+    const progressPosts = () =>
+      serverRecords
+        .apiCalls()
+        .filter(
+          (call) =>
+            call.method === "POST" && call.path === "/api/learn/progress",
+        );
+
+    await callActionRefused(
+      "student",
+      PROGRESS_ACTIONS,
+      "completeLesson",
+      [fixture.lessonId],
+      {
+        origin: "http://evil.example",
+        statuses: [500],
+        identified: () =>
+          /does not match `origin` header with value `evil\.example` from a forwarded Server Actions request\. Aborting the action\.[\s\S]*Invalid Server Actions request/.test(
+            serverRecords.nextLog(),
+          ),
+      },
+    );
+    expect(progressPosts(), "the refused call never reached the API").toEqual(
+      [],
+    );
+    expect(await studentProgressOf(fixture.lessonId)).toBe(0);
+
+    expect(
+      await callAction("student", PROGRESS_ACTIONS, "completeLesson", [
+        fixture.lessonId,
+      ]),
+    ).toEqual({ saved: true, hasExercise: false });
+    expect(progressPosts()).toEqual([
+      expect.objectContaining({ path: "/api/learn/progress", status: 200 }),
+    ]);
+    expect(await studentProgressOf(fixture.lessonId)).toBe(1);
   });
 });
 

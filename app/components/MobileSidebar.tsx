@@ -7,11 +7,13 @@ import { List, X } from "lucide-react"; // Đổi icon ChevronDown thành List (
 type MobileSidebarProps = {
   chapters: Chapter[];
   courseSlug: string;
+  initialProgress: { completedIds: number[] | null };
 };
 
 export default function MobileSidebar({
   chapters,
   courseSlug,
+  initialProgress,
 }: MobileSidebarProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -40,11 +42,10 @@ export default function MobileSidebar({
 
           {/* Nội dung Sidebar trượt từ PHẢI sang (cho thuận tay) */}
           <div className="relative w-[85%] max-w-xs bg-white h-full shadow-2xl animate-in slide-in-from-right duration-300 flex flex-col">
-            
             {/* Header của Sidebar Mobile */}
             <div className="flex items-center justify-between p-4 border-b border-gray-100 bg-gray-50">
               <span className="font-bold text-gray-800 flex items-center gap-2">
-                <List size={18} className="text-blue-600"/> 
+                <List size={18} className="text-blue-600" />
                 Danh sách bài học
               </span>
               <button
@@ -60,10 +61,11 @@ export default function MobileSidebar({
               <SidebarContent
                 chapters={chapters}
                 courseSlug={courseSlug}
+                initialProgress={initialProgress}
+                refetchOnMount
                 onLinkClick={() => setIsOpen(false)}
               />
             </div>
-            
           </div>
         </div>
       )}

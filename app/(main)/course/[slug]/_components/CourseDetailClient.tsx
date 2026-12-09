@@ -15,16 +15,13 @@ import {
   Briefcase,
   UserRound,
 } from "lucide-react";
-import {
-  checkHasEnroll,
-  supabase,
-  getLastAccessedLessonSlug,
-} from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import type { CourseDetail, PublicCourseReviewPage } from "@/lib/types";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createPendingPayment } from "@/app/action/payment";
 import { enrollCourse } from "@/app/action/enroll";
+import { getContinueLesson, getMyCourseState } from "@/app/action/my-courses";
 import CoursePaymentModal from "@/app/components/CoursePaymentModal";
 import { isAuthSessionMissingError, type User } from "@supabase/supabase-js";
 import Image from "next/image";
@@ -436,11 +433,11 @@ export default function CourseDetailClient({
     return !!data;
   };
 
-  const getDestinationRoute = async (
-    currentCourse: CourseDetail,
-    userId: string,
-  ) => {
-    const lastSlug = await getLastAccessedLessonSlug(userId, currentCourse.id);
+  // Read when the button is pressed (TM-U13 AC7); a failed read throws, which the press turns into the retry state.
+  const getDestinationRoute = async (currentCourse: CourseDetail) => {
+    const answer = await getContinueLesson(currentCourse.id);
+    if ("error" in answer) throw new Error("continue lesson unavailable");
+    const lastSlug = answer.lessonSlug;
     if (lastSlug) {
       return `/learn/${currentCourse.slug}/${lastSlug}`;
     }
@@ -463,7 +460,13 @@ export default function CourseDetailClient({
           error,
         } = await supabase.auth.getUser();
         if (error && !isAuthSessionMissingError(error)) throw error;
-        const enrolled = await checkHasEnroll(course.id, user?.id ?? null);
+        // A visitor without a session is not enrolled; otherwise the API answers from the caller's own enrollment.
+        let enrolled = false;
+        if (user) {
+          const state = await getMyCourseState(course.id);
+          if ("error" in state) throw new Error("course state unavailable");
+          enrolled = state.enrolled;
+        }
         const pending =
           user && !enrolled
             ? await checkPendingStatus(user.id, course.id)
@@ -485,20 +488,17 @@ export default function CourseDetailClient({
     if (!course || !hasEnrolled) return;
     setIsEnrolling(true);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        const destination = await getDestinationRoute(course, user.id);
-        if (destination) {
-          router.push(destination);
-        } else {
-          toast.warning("Khóa học chưa có bài học nào.");
-          setIsEnrolling(false);
-        }
+      const destination = await getDestinationRoute(course);
+      if (destination) {
+        router.push(destination);
+      } else {
+        toast.warning("Khóa học chưa có bài học nào.");
+        setIsEnrolling(false);
       }
     } catch {
+      // The destination could not be read: the page's access failure state, whose retry checks again (AC9).
       setIsEnrolling(false);
+      setAccessStatus("failed");
     }
   };
 
@@ -559,10 +559,10 @@ export default function CourseDetailClient({
     try {
       const result = await enrollCourse(course!.id);
 
-      if (result.error) {
+      if ("error" in result) {
         toast.error(result.error);
         setIsEnrolling(false);
-      } else if (result.success) {
+      } else {
         toast.success("Đăng ký thành công!");
         setHasEnrolled(true);
         setIsEnrolling(false);

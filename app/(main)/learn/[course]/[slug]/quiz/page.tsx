@@ -25,7 +25,7 @@ export default async function QuizPage({ params }: Props) {
     return <LessonUnavailable />;
   }
   if (read.status !== "ok") return <LessonUnavailable />;
-  const { lesson, user } = read.data;
+  const { lesson } = read.data;
 
   // 2. Bài tập: the lesson id comes from the API's answer, the read stays with the caller's session until TM-U15.
   const supabase = await createSupabaseServerClient();
@@ -70,8 +70,9 @@ export default async function QuizPage({ params }: Props) {
   const currentIndex = allLessons.findIndex((i) => i.slug === slug);
   const nextLesson =
     currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : null;
+  // `course` is the route param, which Next passes already encoded; the next lesson's slug is stored text, raw.
   const nextLessonPath = nextLesson
-    ? `/learn/${course}/${nextLesson.slug}`
+    ? `/learn/${course}/${encodeURIComponent(nextLesson.slug)}`
     : null;
 
   return (
@@ -102,7 +103,7 @@ export default async function QuizPage({ params }: Props) {
         <Quiz
           questions={quizQuestions}
           lessonId={lesson.id}
-          userId={user.id}
+          courseSlug={course}
           nextLessonPath={nextLessonPath}
         />
       </div>

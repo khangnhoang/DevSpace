@@ -12,6 +12,7 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Problem: Server components read data with the anon client, not per user.
 - Evidence: Legacy P7; severity Low; discovery-era Planned: techstack-migration (out of scope for `infrastructure`, its plan section 7); preserved from docs/programs/security-hotfix/problems.md at baseline ddcefd0 (discovery 2026-10-21; later discoveries retain their dates above).
 - Direction: Handle in techstack-migration, outside infrastructure (its historical plan section 7); H2-1 fixed only the learn/quiz/layout paths. TM-U5 moved the `/learn` layout, lesson and quiz page reads and the finish page's gate to the API (CP3, local); the course detail, home and reviews reads moved in TM-U4.
+- Update (2026-12-08, TM-U13 CP3, local): the `/learn` layout and lesson page read the caller's progress through the API (`lib/learn.server.ts`), and the enrollment, progress writes, course page state and profile dashboard go through server actions that call the API (`app/action/enroll.ts`, `progress.ts`, `my-courses.ts`).
 - Exit condition: Remaining server reads use the intended caller context under the migration contract.
 
 ### TM-P2: Auth flow migration follow-up
@@ -126,18 +127,36 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Update (2026-11-09): the rollout did not decide it: R2 passed through the session pooler with `sslmode=require`, and neither a CA file nor `verify-full` was tried. It stays open for the Owner.
 - Exit condition: the hosted connection verifies the server certificate, or the Owner accepts the risk as it is.
 
-### TM-P18: no frontend procedure for a page that reads through the API
+### TM-P19: a lesson page can stay on its loading skeleton with no error
 
-- Status: Fixed locally, awaiting delivery (TM-U5 CP3: `frontend-workflow` has the procedure in `references/api-backed-pages.md`, written from the `/learn` pages).
-- Problem: `frontend-design` and `frontend-workflow` describe pages that read with the Supabase clients and server actions. No skill tells an agent how a page or component reads data through the API (`lib/api.server.ts`, the `/api/*` rewrite in `proxy.ts`): where the call sits, how a refused or failed call reaches the UI state, and what the page test fakes. Each frontend unit that moves a read would invent it.
-- Evidence: a search of `.claude/skills/` for `api.server` and `API_INTERNAL_URL` finds only `server-actions/SKILL.md`, which covers the controller side (read at `2ddfce8`). Tooling-specific skill content that a unit adds together with its tooling stays with this program (agent-workflow charter, Boundary).
-- Direction: the first frontend unit that moves a page's read behind the API adds the procedure to `frontend-workflow` in the same change, from the page it moves.
-- Exit condition: `frontend-workflow` holds the procedure for a page that reads through the API, and a unit's plan cites it.
+- Status: Open (TM-U13).
+- Problem: `LearnClient` shows its skeleton until its browser-side `getUser()` and progress reads finish; when `getUser()` returns no user it returns without clearing `loading`, and a stalled browser read has no timeout, so the learner sees a skeleton with no message or retry.
+- Evidence: in Main's production smoke check on 2026-11-28 (TM-U5), the first load of `/learn/html-css/html-intro` at 375 px stayed on the skeleton for over 10 seconds with two `net::ERR_CONNECTION_CLOSED` console errors; a reload rendered it. `app/components/LearnClient.tsx:52-105` (the `if (!user) return;` branch). The server reads TM-U5 moved were not involved: the page's API read had already rendered the content props.
+- Direction: when TM-U13 moves the progress reads behind the API, the client check either ends in a visible state (an error with a retry) or moves to the server render.
+- Update (2026-12-08, TM-U13 CP3, local): `LearnClient` no longer reads anything in the browser; the lesson page runs the learning-order check on the server and passes the verdict, so a failed read ends in the unavailable message and a missing session in the server's redirect. The entry closes when TM-U13 merges; the rows are LA6 and T15.
+- Exit condition: a failed or empty client access check ends in a visible state, proven by a row.
+
+### TM-P20: `enrollments` stays readable by learners through the Data API after TM-U13
+
+- Status: Open (TM-U13 plan r1, 2026-12-08).
+- Problem: TM-U13 leaves `authenticated` a `SELECT (user_id, course_id)` on `enrollments`, because three `to authenticated` policies read those columns as the calling learner: `exercises` select, `reviews` insert and `comments` insert, until the Direction below holds. Revoking it would make those paths fail with `permission denied for table enrollments`.
+- Evidence: `supabase/migrations/20261021185249_h2_1b_restrict_reads.sql:32-42`, `20261031073938_h2_2a_community_write_integrity.sql:11-16`, `20261106174213_se_u4_comment_integrity.sql:20-30`.
+- Direction: the unit after which no policy that any live `authenticated` Data API call evaluates reads `enrollments` revokes the grant. The `exercises` policy is also evaluated for an admin (the admin editor reads `exercises` through the Data API until TM-U8), and its `is_admin()` branch does not remove the privilege check on `enrollments`, so that unit proves the policies no longer reference `enrollments` and that the admin editor still reads exercises.
+- Exit condition: `authenticated` holds no privilege on `enrollments`, proven by an `rls` row, with the admin exercise read still passing.
+
+### TM-P21: P3, P4 and T5 are unproven on production
+
+- Status: Open (decision 20, 2026-12-08).
+- Problem: on production, no row has proven that an `/api` call refreshes an expired cookie in the browser (P3), that a cross-site POST carrying the cookie is refused (P4), or that 20 parallel requests with an expired cookie leave the session usable (T5), and no unit has a browser-called session route to prove them on. Locally, `api-topology.spec.ts` `[T1]` covers one refresh through the rewrite and `[T4]` a cross-origin POST straight to the API; no local row covers concurrent refresh.
+- Evidence: TM-U3 plan rows P3, P4 and T5; `__tests__/e2e/api-topology.spec.ts:98`, `:206`; master plan decisions 19 and 20; ADR 0008 Consequences.
+- Direction: the first unit whose browser calls a session route through `/api/*` proves them on its real routes before that route is live for learners.
+- Exit condition: P3, P4 and T5 pass on production, or the program closes with no browser-called session route and the entry moves to the backlog.
 
 ## Resolved
 
 One line each: ID, status, one-line outcome. Details stay in Git.
 
+- TM-P18 — Resolved 2026-11-28: `frontend-workflow` holds the procedure for a page that reads through the API in `references/api-backed-pages.md`, written from the `/learn` pages and cited by the TM-U5 plan (PR 101, `eada4f7`).
 - TM-P17 — Resolved 2026-11-09: no upload moves behind the Vercel rewrite, because uploads stay straight to Supabase Storage (master plan decision 10); the T1 figures stay in ADR 0008 D5 and binary bodies of 4 MiB through Vercel stay unsupported (master plan r5).
 - TM-P14 — Resolved 2026-11-09: no `x-middleware-rewrite` header on a deployed anonymous `/api/health` response, and the Owner accepts that reading (Owner decision 30, `e651698`).
 - TM-P11 — Resolved 2026-11-24: the Wandbox C++ runner shows successful output and compiler errors, both verified on production by Main at the Owner's request (PR #91).

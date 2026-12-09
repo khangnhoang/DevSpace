@@ -58,20 +58,29 @@ async function handled(): Promise<number> {
 }
 
 describe("default deny (AC5)", () => {
-  it("[AC5] the production build registers the public health and course routes and the private learn routes", () => {
-    const routes = enumerateRoutes("dist");
+  it("[AC5] the production build registers the public health and course routes and the private session routes", async () => {
+    const routes = await enumerateRoutes("dist");
+    // TM-U5 added the learn reads and TM-U13 the enrollment, progress, course-state and dashboard routes: all need a
+    // session.
     expect(routes.declared).toEqual([
+      { method: "GET", path: "/api/courses/:id/continue", public: false },
+      { method: "GET", path: "/api/courses/:id/me", public: false },
       { method: "GET", path: "/api/courses/detail", public: true },
       { method: "GET", path: "/api/courses/home", public: true },
       { method: "GET", path: "/api/courses/reviews", public: true },
+      { method: "POST", path: "/api/enrollments", public: false },
       { method: "GET", path: "/api/health", public: true },
       { method: "GET", path: "/api/health/db", public: true },
-      // TM-U5: session routes, none public.
       { method: "GET", path: "/api/learn/lesson", public: false },
       { method: "GET", path: "/api/learn/outline", public: false },
+      { method: "GET", path: "/api/learn/progress", public: false },
+      { method: "POST", path: "/api/learn/progress", public: false },
       { method: "GET", path: "/api/learn/quiz", public: false },
+      { method: "GET", path: "/api/profile/courses", public: false },
     ]);
     expect(routes.registered.sort()).toEqual([
+      "GET /api/courses/:id/continue",
+      "GET /api/courses/:id/me",
       "GET /api/courses/detail",
       "GET /api/courses/home",
       "GET /api/courses/reviews",
@@ -79,12 +88,16 @@ describe("default deny (AC5)", () => {
       "GET /api/health/db",
       "GET /api/learn/lesson",
       "GET /api/learn/outline",
+      "GET /api/learn/progress",
       "GET /api/learn/quiz",
+      "GET /api/profile/courses",
+      "POST /api/enrollments",
+      "POST /api/learn/progress",
     ]);
   });
 
-  it("[AC5] adding test-only routes does not change the public set", () => {
-    const routes = enumerateRoutes("dist-e2e");
+  it("[AC5] adding test-only routes does not change the public set", async () => {
+    const routes = await enumerateRoutes("dist-e2e");
     const publicRoutes = routes.declared
       .filter((route) => route.public)
       .map((route) => `${route.method} ${route.path}`);
@@ -110,7 +123,7 @@ describe("default deny (AC5)", () => {
   });
 
   it("[AC5] every registered route that is not public refuses a request with no session, and the public ones answer", async () => {
-    const routes = enumerateRoutes("dist-e2e").declared;
+    const routes = (await enumerateRoutes("dist-e2e")).declared;
     for (const route of routes) {
       const query =
         {
@@ -375,4 +388,56 @@ describe("CSRF guard (AC7)", () => {
       proxy.failWith(null);
     }
   });
+});
+
+// TM-U13: the two write routes keep the guard order of AC7. Each body names a course or lesson that does not exist, so
+// a request that reached the handler would be 404 and could write nothing.
+describe("the order of the guards on the TM-U13 write routes (TM-U13 G1)", () => {
+  const WRITES = [
+    { path: "/api/enrollments", body: { courseId: 2_000_000_000 } },
+    {
+      path: "/api/learn/progress",
+      body: { lessonId: 2_000_000_000, via: "lesson" },
+    },
+  ];
+  const post = (path: string, headers: Record<string, string>, body: string) =>
+    fetch(`${api.url}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
+    });
+
+  it.each(WRITES)(
+    "[G1] $path: CSRF, then session, then the parse, then the handler",
+    async ({ path, body }) => {
+      const valid = JSON.stringify(body);
+      const before = authCalls();
+      // A cross-site cookie request is refused before its body is read and before Auth is asked.
+      for (const raw of ["{not json", valid]) {
+        const response = await post(
+          path,
+          { ...cookie(), "sec-fetch-site": "cross-site", origin: FOREIGN },
+          raw,
+        );
+        expect(response.status, raw).toBe(403);
+      }
+      expect(authCalls()).toBe(before);
+      // No session: 401 before the parse would refuse the body.
+      expect((await post(path, {}, "{}")).status).toBe(401);
+      // A session: the parse refuses a malformed body with the generic message, and a well-formed one reaches the
+      // handler, which finds nothing.
+      const malformed = await post(path, bearer(user), "{}");
+      expect(malformed.status).toBe(400);
+      expect(await malformed.json()).toMatchObject({
+        message: "Dữ liệu không hợp lệ.",
+      });
+      expect((await post(path, bearer(user), valid)).status).toBe(404);
+      const sameOrigin = await post(
+        path,
+        { ...cookie(), "sec-fetch-site": "same-origin", origin: ORIGIN },
+        valid,
+      );
+      expect(sameOrigin.status).toBe(404);
+    },
+  );
 });

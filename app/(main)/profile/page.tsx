@@ -4,12 +4,8 @@ import { useEffect, useRef, useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CourseRow, FeaturedCourseCard } from "./CourseCard";
-import {
-  getUserDashboardData,
-  supabase,
-  getProfile,
-  updateProfile,
-} from "@/lib/supabase";
+import { getMyDashboard } from "@/app/action/my-courses";
+import { supabase, getProfile, updateProfile } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import { User } from "@supabase/supabase-js";
 import type { DashboardCourse } from "@/lib/types";
@@ -336,6 +332,8 @@ export default function ProfilePage() {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<ProfileData | null>(null);
   const [myCourses, setMyCourses] = useState<DashboardCourse[]>([]);
+  // The dashboard read failed: a message, never an empty list (TM-U13 AC9).
+  const [coursesFailed, setCoursesFailed] = useState(false);
   const [rawTransactions, setRawTransactions] = useState<TransactionRow[]>([]); // Data gốc
 
   // State cho bộ lọc & phân trang
@@ -364,8 +362,14 @@ export default function ProfilePage() {
       setUser(session.user);
 
       // 1. Fetch Profile & Courses
-      const dashboardData = await getUserDashboardData(session.user.id);
-      setMyCourses(dashboardData);
+      let dashboard: Awaited<ReturnType<typeof getMyDashboard>>;
+      try {
+        dashboard = await getMyDashboard();
+      } catch {
+        dashboard = { error: "Không thể tải khóa học của bạn" };
+      }
+      setCoursesFailed("error" in dashboard);
+      setMyCourses("error" in dashboard ? [] : dashboard.courses);
       const profileData = await getProfile(session.user.id);
       setUserProfile(profileData || null);
 
@@ -419,7 +423,8 @@ export default function ProfilePage() {
       result = await updateProfile(user.id, profilePayload, file);
     } catch (error) {
       toast.error(
-        "Lỗi cập nhật: " + (error instanceof Error ? error.message : "Không xác định"),
+        "Lỗi cập nhật: " +
+          (error instanceof Error ? error.message : "Không xác định"),
       );
       return false;
     }
@@ -442,7 +447,10 @@ export default function ProfilePage() {
   const displayAvatar =
     userProfile?.avatar_url || user?.user_metadata?.avatar_url;
 
-  const { featured, rows, canExpand } = layoutCourses(myCourses, showAllCourses);
+  const { featured, rows, canExpand } = layoutCourses(
+    myCourses,
+    showAllCourses,
+  );
 
   // A row shows only when the learner filled it in. A stored gender outside today's list shows as stored.
   const profileDetails = [
@@ -517,7 +525,14 @@ export default function ProfilePage() {
           <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
             <BookOpen className="text-blue-600" /> Khóa học của tôi
           </h2>
-          {myCourses.length > 0 ? (
+          {coursesFailed ? (
+            <div
+              role="status"
+              className="text-gray-500 text-center py-10 bg-white rounded-xl border border-dashed border-gray-300"
+            >
+              Không thể tải khóa học của bạn
+            </div>
+          ) : myCourses.length > 0 ? (
             <>
               <div className="flex flex-col gap-3">
                 {featured && <FeaturedCourseCard course={featured} />}

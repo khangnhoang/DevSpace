@@ -2,59 +2,50 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import {
-  supabase,
-  getCompletedLessonIds,
-  type Chapter,
-  getLastAccessedLessonId,
-} from "@/lib/supabase";
+import { useEffect, useRef, useState } from "react";
+import { type Chapter } from "@/lib/supabase";
+import { getCourseProgress } from "@/app/action/progress";
+import { listenProgressSaved } from "@/lib/progress-events";
 import { ChevronDown, ChevronRight, Check, FileQuestion } from "lucide-react";
-import { RealtimeChannel } from "@supabase/supabase-js";
 
 type SidebarContentProps = {
   chapters: Chapter[];
   courseSlug: string;
+  // The caller's completed lessons from the layout's server read, as one object per server render, so every render
+  // (a router.refresh() included) is a new snapshot even when its value repeats; completedIds is null when that read
+  // failed, so the outline renders without marks (TM-U13 AC9).
+  initialProgress: { completedIds: number[] | null };
+  // Reads the marks once when mounted: the mobile sidebar mounts only while its menu is open, after completions it
+  // could not hear, so the layout's marks may be stale by then (TM-U13 AC6). The desktop one renders with the page.
+  refetchOnMount?: boolean;
   onLinkClick?: () => void;
 };
-
-// Component Skeleton (Khung xương loading)
-const SidebarSkeleton = () => (
-  <div className="p-4 space-y-4 animate-pulse w-full">
-    {/* Title Skeleton */}
-    <div className="h-8 bg-gray-300 rounded w-3/4 mb-6"></div>
-
-    {/* List Skeleton */}
-    {[1, 2, 3, 4].map((i) => (
-      <div key={i} className="space-y-2">
-        <div className="h-10 bg-gray-200 rounded w-full"></div>
-        <div className="pl-4 space-y-2">
-          <div className="h-8 bg-gray-100 rounded w-5/6"></div>
-          <div className="h-8 bg-gray-100 rounded w-4/6"></div>
-        </div>
-      </div>
-    ))}
-  </div>
-);
 
 export default function SidebarContent({
   chapters,
   courseSlug,
+  initialProgress,
+  refetchOnMount = false,
   onLinkClick,
 }: SidebarContentProps) {
   const pathName = usePathname();
 
-  // State
-  const [completedIds, setCompletedIds] = useState<number[]>([]);
+  // The newest information wins: a refetch answer replaces the server's marks only while the snapshot it was asked
+  // under is still the props. A new snapshot is newer than any answer asked before it, and when a refetch was asked
+  // under the previous one, one read asked after it follows (below), so a completion that refetch saw is not lost.
+  const [fetched, setFetched] = useState<{
+    from: SidebarContentProps["initialProgress"];
+    ids: number[];
+  } | null>(null);
+  const completedIds =
+    fetched && fetched.from === initialProgress
+      ? fetched.ids
+      : (initialProgress.completedIds ?? []);
   const [openChapters, setOpenChapters] = useState<Record<number, boolean>>({});
-  const [, setLastAccessLessonId] = useState<number | null>(
-    null
-  );
   const allLessons = chapters.flatMap((c) => c.lessons || []);
-  const [isLoading, setIsLoading] = useState(true); // Thêm state Loading
 
   const nextLessonIndex = allLessons.findIndex(
-    (lesson) => !completedIds.includes(lesson.id)
+    (lesson) => !completedIds.includes(lesson.id),
   );
 
   const activeLessonId =
@@ -68,73 +59,78 @@ export default function SidebarContent({
     }));
   };
 
+  // No Realtime (TM-U13 AC6): the marks are read again through the server after a completion in this tab or another
+  // one, and when the tab regains focus or visibility. Only the answer of the latest request is applied.
+  const latestRequest = useRef(0);
+  // Set by every refetch since the current snapshot arrived, whether it is pending, applied, failed or superseded:
+  // the layout's read may have started before that refetch and answer after it (a router.refresh() does not wait
+  // for the layout).
+  const requestedSinceSnapshot = useRef(false);
+  const snapshotRef = useRef(initialProgress);
+  const lastSnapshot = useRef<{
+    initialProgress: SidebarContentProps["initialProgress"];
+    courseSlug: string;
+  } | null>(null);
+  const refetchRef = useRef<() => Promise<void>>(async () => {});
+  const lessonIdsRef = useRef(new Set<number>());
   useEffect(() => {
-    let channel: RealtimeChannel;
-    // Two things make a shared topic throw on `.on()` after `subscribe()`, because supabase.channel() returns the
-    // existing channel for a topic: cleanup can run before the awaits finish, while `channel` is still unset (a
-    // leaked channel), and the layout keeps the desktop sidebar mounted while the mobile menu mounts a second one.
-    // So skip creating the channel after cleanup, and give each run its own topic so cleanup removes only its own.
-    let cancelled = false;
-
-    const initDataAndRealtime = async () => {
+    lessonIdsRef.current = new Set(
+      chapters.flatMap((chapter) => chapter.lessons ?? []).map((l) => l.id),
+    );
+  }, [chapters]);
+  useEffect(() => {
+    const refetch = async () => {
+      const request = ++latestRequest.current;
+      const from = snapshotRef.current;
+      requestedSinceSnapshot.current = true;
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-
-        if (!user) return;
-
-        // 1. Hàm lấy dữ liệu (Tách ra để tái sử dụng)
-        const fetchProgress = async () => {
-          const [completed, lastId] = await Promise.all([
-            getCompletedLessonIds(user.id),
-            getLastAccessedLessonId(user.id, courseSlug),
-          ]);
-
-          setCompletedIds(completed);
-          if (lastId) setLastAccessLessonId(lastId);
-        };
-
-        // Gọi lần đầu
-        await fetchProgress();
-        setIsLoading(false); // Tắt loading sau khi fetch xong
-        if (cancelled) return;
-
-        // 2. Đăng ký Realtime (Lắng nghe bảng user_progress)
-        channel = supabase
-          .channel(`sidebar_progress_tracking:${crypto.randomUUID()}`)
-          .on(
-            "postgres_changes",
-            {
-              event: "*", // Nghe mọi sự kiện (INSERT, DELETE...)
-              schema: "public",
-              table: "user_progress",
-              filter: `user_id=eq.${user.id}`, // Chỉ nghe của user hiện tại
-            },
-            () => {
-              // Khi có thay đổi -> Gọi lại hàm fetchProgress để cập nhật UI
-              console.log("Detect change, refreshing sidebar...");
-              fetchProgress();
-            }
-          )
-          .subscribe();
-      } catch (error) {
-        console.error("Lỗi khởi tạo sidebar:", error);
-        setIsLoading(false);
+        const result = await getCourseProgress(courseSlug);
+        if (request !== latestRequest.current || "error" in result) return;
+        setFetched({ from, ids: result.completedLessonIds });
+      } catch {
+        // A failed refetch keeps the marks the sidebar has.
       }
     };
-
-    initDataAndRealtime();
-
-    // Cleanup khi unmount
+    refetchRef.current = refetch;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refetch();
+    };
+    const onFocus = () => void refetch();
+    // A completion of this course, or of a lesson its outline lists under another course (plan section 3).
+    const stop = listenProgressSaved((signal) => {
+      if (
+        signal.courseSlug === courseSlug ||
+        lessonIdsRef.current.has(signal.lessonId)
+      )
+        void refetch();
+    });
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
     return () => {
-      cancelled = true;
-      if (channel) supabase.removeChannel(channel);
+      stop();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      // An answer that arrives after cleanup is ignored.
+      latestRequest.current += 1;
     };
   }, [courseSlug]);
-
-  // Render Skeleton nếu đang loading
-  if (isLoading) return <SidebarSkeleton />;
+  // The one owner of the reads a render starts, at most one per change: the mount read of the mobile list, and on a
+  // new snapshot (a router.refresh() or another course in this instance) one read when a refetch was asked under the
+  // previous snapshot, since its answer may be newer than the new props. With none asked, the props are current.
+  // Declared after the effect above, so the read uses the new course's refetch and is tagged with the new snapshot.
+  useEffect(() => {
+    const last = lastSnapshot.current;
+    if (
+      last?.initialProgress === initialProgress &&
+      last.courseSlug === courseSlug
+    )
+      return;
+    lastSnapshot.current = { initialProgress, courseSlug };
+    snapshotRef.current = initialProgress;
+    const read = last ? requestedSinceSnapshot.current : refetchOnMount;
+    requestedSinceSnapshot.current = false;
+    if (read) void refetchRef.current();
+  }, [initialProgress, courseSlug, refetchOnMount]);
 
   return (
     <div className="flex flex-col bg-gray-100 w-full rounded-xl overflow-hidden h-full">

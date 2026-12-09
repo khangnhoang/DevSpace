@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookCheck, Loader2 } from "lucide-react";
-import { checkAndSaveProgress } from "@/lib/supabase"; // Đảm bảo hàm này được export từ lib
+import { completeLesson } from "@/app/action/progress";
+import { announceProgressSaved } from "@/lib/progress-events";
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 
 interface Props {
-  userId: string;
   lessonId: number;
   nextLessonSlug: string | null;
   courseSlug: string;
@@ -16,7 +16,6 @@ interface Props {
 }
 
 export default function CompleteLessonBtn({
-  userId,
   lessonId,
   nextLessonSlug,
   courseSlug,
@@ -24,6 +23,10 @@ export default function CompleteLessonBtn({
 }: Props) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
+  // A second press before the state update lands is ignored; the server is repeat-safe anyway. After an answer that
+  // leaves the page the lock is kept until it does: the finish page opens 1.5 s later, and a press in between would
+  // save again and repeat the toast and the confetti.
+  const inFlight = useRef(false);
 
   const fireConfetti = () => {
     const duration = 3 * 1000;
@@ -54,45 +57,60 @@ export default function CompleteLessonBtn({
     }, 250);
   };
 
+  // courseSlug is the page's route param, which Next passes already encoded; the lesson slugs are stored text, raw,
+  // so they are encoded here (a `#` or `?` would otherwise turn the push into a hash or query change on this page,
+  // which the lock below would leave disabled).
+  const coursePath = `/learn/${courseSlug}`;
+
   const handleFinishLesson = async () => {
-    if (!userId) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setIsLoading(true);
+    let leaving = false;
 
     try {
-      // Gọi hàm lưu tiến độ
-      const result = await checkAndSaveProgress(userId, lessonId);
+      // The user is the session's: the server action forwards to the API, which checks access to the lesson's course.
+      const result = await completeLesson(lessonId);
 
-      if (result?.error) {
+      if ("error" in result) {
         toast.error("Có lỗi khi lưu tiến độ");
         return;
       }
 
-      if (result?.hasExercise) {
+      if (result.hasExercise) {
         toast.info("Bạn cần hoàn thành bài tập trước!");
         // Redirect sang trang làm bài tập (Quiz)
         // Giả sử đường dẫn quiz của bạn là /learn/[course]/[lesson]/quiz
         // Bạn thay đường dẫn bên dưới cho đúng với router của bạn nhé
-        router.push(`/learn/${courseSlug}/${currentLessonSlug}/quiz`);
+        leaving = true;
+        router.push(
+          `${coursePath}/${encodeURIComponent(currentLessonSlug)}/quiz`,
+        );
         return; // Dừng lại, không chạy logic bên dưới
       }
 
-      if (result?.saved) {
+      if (result.saved) {
+        leaving = true;
+        announceProgressSaved({ courseSlug, lessonId });
         toast.success("Đã hoàn thành bài học!");
         router.refresh();
         if (nextLessonSlug) {
-          router.push(`/learn/${courseSlug}/${nextLessonSlug}`);
+          router.push(`${coursePath}/${encodeURIComponent(nextLessonSlug)}`);
         } else {
           fireConfetti();
           setTimeout(() => {
-            router.push(`/learn/${courseSlug}/finish`);
-          }, 1500)
+            router.push(`${coursePath}/finish`);
+          }, 1500);
         }
       }
     } catch (error) {
       console.error(error);
       toast.error("Lỗi hệ thống");
     } finally {
-      setIsLoading(false);
+      if (!leaving) {
+        inFlight.current = false;
+        setIsLoading(false);
+      }
     }
   };
 
@@ -100,7 +118,8 @@ export default function CompleteLessonBtn({
     <button
       onClick={handleFinishLesson}
       disabled={isLoading}
-      className="cursor-pointer text-left border border-gray-300 text-black rounded-md p-4 hover:bg-blue-500 hover:text-white hover:border-blue-500 flex items-center gap-2 transition-colors justify-center min-w-[140px]"
+      aria-busy={isLoading}
+      className="cursor-pointer text-left border border-gray-300 text-black rounded-md p-4 enabled:hover:bg-blue-500 enabled:hover:text-white enabled:hover:border-blue-500 disabled:cursor-default disabled:opacity-60 flex items-center gap-2 transition-colors justify-center min-w-[140px]"
     >
       {isLoading ? (
         <Loader2 className="animate-spin" size={26} />

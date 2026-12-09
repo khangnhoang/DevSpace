@@ -1,9 +1,13 @@
-import { Controller, Get, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Post, Query } from "@nestjs/common";
 import {
   learnLessonQuery,
   learnOutlineQuery,
+  learnProgressQuery,
+  progressWrite,
   type LearnLessonQuery,
   type LearnOutlineQuery,
+  type LearnProgressQuery,
+  type ProgressWrite,
 } from "../../../lib/schemas/learn";
 import { CurrentUser, type SessionUser } from "../auth/decorators";
 import { ZodPipe } from "../common/zod.pipe";
@@ -37,5 +41,25 @@ export class LearnController {
     @Query(new ZodPipe(learnLessonQuery)) { course, lesson }: LearnLessonQuery,
   ) {
     return this.learn.quizFor(user.id, course, lesson);
+  }
+
+  // TM-U13: the caller's completed lessons and the learning-order target, for the sidebar and the lesson page.
+  @Get("progress")
+  progress(
+    @CurrentUser() user: SessionUser,
+    @Query(new ZodPipe(learnProgressQuery)) { course }: LearnProgressQuery,
+  ) {
+    return this.learn.progressFor(user.id, course);
+  }
+
+  // TM-U13: a lesson or quiz completion, 200 { saved, hasExercise }; 404 unknown lesson, 403 no access to its course,
+  // 409 a quiz completion of a lesson without exercises. The Next server is the only caller (decision 20).
+  @Post("progress")
+  @HttpCode(200)
+  recordProgress(
+    @CurrentUser() user: SessionUser,
+    @Body(new ZodPipe(progressWrite)) { lessonId, via }: ProgressWrite,
+  ) {
+    return this.learn.recordProgress(user.id, lessonId, via);
   }
 }

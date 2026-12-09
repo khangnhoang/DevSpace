@@ -44,6 +44,22 @@ Charter: [README.md](README.md). Progress: [progress.md](progress.md).
 - Direction: In a bounded Auth accessibility task, make the visibility action keyboard reachable and review its pointer target without changing the password flow.
 - Exit condition: Keyboard users can reach and activate the visibility action in reset and sign-up, with visible focus and a checked pointer target.
 
+### UX-P6: A course with no reviews shows a 0.0 rating
+
+- Status: Open (2026-12-09, found by the Owner in TM-U13 manual QA; outside TM-U13, which does not change the course page's reviews).
+- Problem: a course with no reviews shows the rating "0.0" and five empty stars, which reads as a poor rating instead of no rating.
+- Evidence: `app/(main)/course/[slug]/_components/CourseDetailClient.tsx:156-162` falls back to an `averageRating` of "0.0" when `totalReviews` is 0, and lines 219 and 224 render the number and the stars from it.
+- Direction: when there are no reviews, show an empty state such as "Chưa có đánh giá" instead of a number and stars.
+- Exit condition: a course with no reviews shows the empty state, and a course with reviews keeps its average and stars.
+
+### UX-P7: Button shapes are inconsistent across the site
+
+- Status: Open (2026-12-09, found by the Owner in TM-U13 manual QA; site-wide, owned by no current unit).
+- Problem: buttons of the same role use different shapes: some are pills (`rounded-full`), others lightly rounded (`rounded-md`, `rounded-lg` or `rounded-xl`).
+- Evidence: the Owner's observation on the dev stack on 2026-12-09; for example the mobile menu button in `app/components/MobileSidebar.tsx` is `rounded-full` and the lesson completion button in `app/components/CompleteLessonButton.tsx` is `rounded-md`.
+- Direction: in a UX audit (`frontend-design`, Upgrade an existing screen), pick one radius per button role, aligned with the shadcn `button` in `components/ui/`.
+- Exit condition: buttons of the same role share one shape.
+
 ## Resolved
 
 One line each: ID, status, one-line outcome. Details stay in Git.

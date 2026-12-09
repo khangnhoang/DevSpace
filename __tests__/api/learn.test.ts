@@ -459,9 +459,9 @@ describe("the answers of an enrolled learner and an admin (AC4)", () => {
 });
 
 describe("the routes are not public (G6)", () => {
-  it("[G6] the three learn routes are declared private in both builds, and the public set is unchanged", () => {
+  it("[G6] the learn routes are declared private in both builds, and the public set is unchanged", async () => {
     for (const folder of ["dist", "dist-e2e"] as const) {
-      const routes = enumerateRoutes(folder).declared;
+      const routes = (await enumerateRoutes(folder)).declared;
       const learn = routes
         .filter((route) => route.path.startsWith("/api/learn/"))
         .map((route) => `${route.method} ${route.path} ${route.public}`)
@@ -469,21 +469,40 @@ describe("the routes are not public (G6)", () => {
       expect(learn).toEqual([
         "GET /api/learn/lesson false",
         "GET /api/learn/outline false",
+        "GET /api/learn/progress false",
         "GET /api/learn/quiz false",
+        // TM-U13: the progress write is a session route too.
+        "POST /api/learn/progress false",
       ]);
     }
   });
 
-  it("[G6] none of the three learn routes is @Sensitive(): a lesson load takes the cached session check", () => {
+  it("[G6] none of the learn routes and none of the TM-U13 routes is @Sensitive(): each takes the cached session check (TM-U13 G5)", async () => {
+    const cached = [
+      "GET /api/learn/lesson",
+      "GET /api/learn/outline",
+      "GET /api/learn/quiz",
+      "GET /api/learn/progress",
+      "POST /api/learn/progress",
+      "POST /api/enrollments",
+      "GET /api/courses/:id/me",
+      "GET /api/courses/:id/continue",
+      "GET /api/profile/courses",
+    ];
     for (const folder of ["dist", "dist-e2e"] as const) {
-      const { sensitive } = enumerateRoutes(folder);
+      const { declared, sensitive } = await enumerateRoutes(folder);
+      // Every route named here exists, so the row cannot pass on a renamed one.
       expect(
-        sensitive.filter((route) => route.includes("/api/learn/")),
+        declared.map((route) => `${route.method} ${route.path}`),
+        folder,
+      ).toEqual(expect.arrayContaining(cached));
+      expect(
+        sensitive.filter((route) => cached.includes(route)),
         folder,
       ).toEqual([]);
     }
     // The enumeration does see a marker: the fixture route that carries @Sensitive() is listed.
-    expect(enumerateRoutes("dist-e2e").sensitive).toContain(
+    expect((await enumerateRoutes("dist-e2e")).sensitive).toContain(
       "GET /api/e2e/sensitive",
     );
   });

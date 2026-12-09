@@ -12,17 +12,21 @@ const mocks = vi.hoisted(() => {
     serviceRole,
     requireUser: vi.fn(),
     requireAdmin: vi.fn(),
+    apiFetch: vi.fn(),
     generateContent: vi.fn(),
     createSupabaseServerClient: vi.fn(),
     session: { eq: vi.fn(), update: vi.fn(), from: vi.fn() },
   };
 });
 
-vi.mock("@supabase/supabase-js", () => ({ createClient: () => mocks.serviceRole }));
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => mocks.serviceRole,
+}));
 vi.mock("@/lib/auth.server", () => ({
   requireUser: mocks.requireUser,
   requireAdmin: mocks.requireAdmin,
 }));
+vi.mock("@/lib/api.server", () => ({ apiFetch: mocks.apiFetch }));
 vi.mock("@/lib/supabase.server", () => ({
   createSupabaseServerClient: mocks.createSupabaseServerClient,
 }));
@@ -33,12 +37,19 @@ vi.mock("@google/genai", () => ({
 }));
 
 import { enrollCourse } from "@/app/action/enroll";
+import { getContinueLesson, getMyCourseState } from "@/app/action/my-courses";
+import {
+  completeLesson,
+  completeQuiz,
+  getCourseProgress,
+} from "@/app/action/progress";
 import { generateQuizFromContent } from "@/app/action/gemini";
 import { markAsRead } from "@/app/action/get-notifications";
 import { createNewUser, deleteUserAccount } from "@/app/action/user";
 
 const GENERIC = "Dữ liệu không hợp lệ.";
-const content = "Nội dung bài học đủ dài để vượt qua giới hạn năm mươi ký tự của AI.";
+const content =
+  "Nội dung bài học đủ dài để vượt qua giới hạn năm mươi ký tự của AI.";
 
 const exerciseRow = {
   id: 7,
@@ -68,6 +79,7 @@ function expectNothingTouched() {
   expect(mocks.serviceRole.auth.admin.createUser).not.toHaveBeenCalled();
   expect(mocks.serviceRole.auth.admin.deleteUser).not.toHaveBeenCalled();
   expect(mocks.createSupabaseServerClient).not.toHaveBeenCalled();
+  expect(mocks.apiFetch).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
@@ -78,7 +90,9 @@ beforeEach(() => {
   mocks.session.eq.mockResolvedValue({ error: null });
   mocks.session.update.mockReturnValue({ eq: mocks.session.eq });
   mocks.session.from.mockReturnValue({ update: mocks.session.update });
-  mocks.createSupabaseServerClient.mockResolvedValue({ from: mocks.session.from });
+  mocks.createSupabaseServerClient.mockResolvedValue({
+    from: mocks.session.from,
+  });
 });
 
 describe("enrollCourse", () => {
@@ -87,17 +101,62 @@ describe("enrollCourse", () => {
     ["a negative id", -1],
     ["a fractional id", 1.5],
     ["null", null],
-  ])("refuses %s before any auth check or query", async (_label, courseId) => {
+  ])("refuses %s before any API call", async (_label, courseId) => {
     const result = await enrollCourse(courseId as unknown as number);
     expect(result).toEqual({ error: GENERIC });
     expectNothingTouched();
   });
 
-  it("still runs the auth check for a valid id and returns its error", async () => {
-    mocks.requireUser.mockResolvedValue({ error: "Bạn chưa đăng nhập" });
+  it("forwards a valid id to the API, which decides the session, and maps its 401 to the sign-in message", async () => {
+    mocks.apiFetch.mockResolvedValue(new Response(null, { status: 401 }));
     expect(await enrollCourse(1)).toEqual({ error: "Bạn chưa đăng nhập" });
-    expect(mocks.requireUser).toHaveBeenCalledTimes(1);
+    expect(mocks.apiFetch).toHaveBeenCalledTimes(1);
+    const [path, request] = mocks.apiFetch.mock.calls[0];
+    expect(path).toBe("/api/enrollments");
+    expect(request).toMatchObject({ method: "POST" });
+    expect(JSON.parse(request.body)).toEqual({ courseId: 1 });
     expect(mocks.serviceRole.from).not.toHaveBeenCalled();
+  });
+});
+
+// TM-U13: the actions that forward to the API parse first and call nothing on a malformed argument.
+describe("the progress and course-state actions", () => {
+  it.each([
+    ["completeLesson", () => completeLesson("3" as unknown as number)],
+    ["completeLesson", () => completeLesson(0)],
+    ["completeQuiz", () => completeQuiz(1.5)],
+    ["getMyCourseState", () => getMyCourseState(-1)],
+    ["getContinueLesson", () => getContinueLesson(null as unknown as number)],
+    ["getCourseProgress", () => getCourseProgress("")],
+    ["getCourseProgress", () => getCourseProgress("a\0b")],
+  ])(
+    "%s refuses a malformed argument before any API call",
+    async (_name, call) => {
+      expect(await call()).toEqual({ error: GENERIC });
+      expectNothingTouched();
+    },
+  );
+
+  it("send only the lesson id and the path, never a user, and read the answer", async () => {
+    mocks.apiFetch.mockResolvedValue(
+      Response.json({ saved: true, hasExercise: false }),
+    );
+    expect(await completeLesson(4)).toEqual({
+      saved: true,
+      hasExercise: false,
+    });
+    expect(JSON.parse(mocks.apiFetch.mock.calls[0][1].body)).toEqual({
+      lessonId: 4,
+      via: "lesson",
+    });
+    mocks.apiFetch.mockResolvedValue(
+      Response.json({ saved: true, hasExercise: true }),
+    );
+    expect(await completeQuiz(4)).toEqual({ success: true });
+    expect(JSON.parse(mocks.apiFetch.mock.calls[1][1].body)).toEqual({
+      lessonId: 4,
+      via: "quiz",
+    });
   });
 });
 
@@ -106,7 +165,9 @@ describe("generateQuizFromContent", () => {
     "as an admin with quantity %s builds the prompt from the parsed values and returns the array",
     async (quantity) => {
       const questions = [{ question: "Q?", correct_answer: "a" }];
-      mocks.generateContent.mockResolvedValue({ text: JSON.stringify(questions) });
+      mocks.generateContent.mockResolvedValue({
+        text: JSON.stringify(questions),
+      });
 
       const result = await generateQuizFromContent(content, quantity, [
         exerciseRow,
@@ -123,66 +184,106 @@ describe("generateQuizFromContent", () => {
   );
 
   it("reads a JSON array out of a fenced answer as before", async () => {
-    mocks.generateContent.mockResolvedValue({ text: '```json\n[{"question":"Q?"}]\n```' });
-    expect(await generateQuizFromContent(content, 1, [])).toEqual({ data: [{ question: "Q?" }] });
+    mocks.generateContent.mockResolvedValue({
+      text: '```json\n[{"question":"Q?"}]\n```',
+    });
+    expect(await generateQuizFromContent(content, 1, [])).toEqual({
+      data: [{ question: "Q?" }],
+    });
   });
 
   it.each([
     ["quantity 0", [content, 0, []], GENERIC],
     ["quantity 4", [content, 4, []], GENERIC],
     ["null previous questions", [content, 1, null], GENERIC],
-    ["content of 49 characters", ["x".repeat(49), 1, []], "Nội dung quá ngắn (cần > 50 ký tự)."],
-  ])("refuses %s without an auth check or a provider call", async (_label, args, message) => {
-    const result = await generateQuizFromContent(...(args as [string, number, { question: string }[]]));
-    expect(result).toEqual({ error: message });
-    expectNothingTouched();
-  });
+    [
+      "content of 49 characters",
+      ["x".repeat(49), 1, []],
+      "Nội dung quá ngắn (cần > 50 ký tự).",
+    ],
+  ])(
+    "refuses %s without an auth check or a provider call",
+    async (_label, args, message) => {
+      const result = await generateQuizFromContent(
+        ...(args as [string, number, { question: string }[]]),
+      );
+      expect(result).toEqual({ error: message });
+      expectNothingTouched();
+    },
+  );
 
   it("returns a fixed message, not the provider's error text, when the provider fails (AF-P1)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.generateContent.mockRejectedValue(new Error("upstream 503 at internal-host"));
-    expect(await generateQuizFromContent(content, 1, [])).toEqual({ error: "Không thể tạo câu hỏi bằng AI. Vui lòng thử lại." });
+    mocks.generateContent.mockRejectedValue(
+      new Error("upstream 503 at internal-host"),
+    );
+    expect(await generateQuizFromContent(content, 1, [])).toEqual({
+      error: "Không thể tạo câu hỏi bằng AI. Vui lòng thử lại.",
+    });
   });
 
   it("keeps the invalid key message when the provider refuses the key", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.generateContent.mockRejectedValue(new Error("API key not valid. Please pass a valid API key."));
-    expect(await generateQuizFromContent(content, 1, [])).toEqual({ error: "API Key không hợp lệ hoặc tài khoản bị khóa." });
+    mocks.generateContent.mockRejectedValue(
+      new Error("API key not valid. Please pass a valid API key."),
+    );
+    expect(await generateQuizFromContent(content, 1, [])).toEqual({
+      error: "API Key không hợp lệ hoặc tài khoản bị khóa.",
+    });
   });
 
   it("returns the auth error to a non-admin without calling the provider", async () => {
     mocks.requireAdmin.mockResolvedValue({ error: "Không có quyền truy cập" });
-    expect(await generateQuizFromContent(content, 1, [])).toEqual({ error: "Không có quyền truy cập" });
+    expect(await generateQuizFromContent(content, 1, [])).toEqual({
+      error: "Không có quyền truy cập",
+    });
     expect(mocks.generateContent).not.toHaveBeenCalled();
   });
 });
 
 describe("createNewUser", () => {
   it.each([
-    ["a short password", { password: "1234567" }, "Mật khẩu phải có ít nhất 8 ký tự"],
+    [
+      "a short password",
+      { password: "1234567" },
+      "Mật khẩu phải có ít nhất 8 ký tự",
+    ],
     ["an unknown role", { role: "owner" }, "Vai trò không hợp lệ"],
     ["a javascript: avatar", { avatarUrl: "javascript:alert(1)" }, GENERIC],
     ["a malformed email", { email: "a@@devspace.test" }, GENERIC],
-  ])("refuses %s before any auth check or Auth call", async (_label, override, message) => {
-    const result = await createNewUser({ ...validUser, ...override });
-    expect(result).toEqual({ error: message });
-    expectNothingTouched();
-  });
+  ])(
+    "refuses %s before any auth check or Auth call",
+    async (_label, override, message) => {
+      const result = await createNewUser({ ...validUser, ...override });
+      expect(result).toEqual({ error: message });
+      expectNothingTouched();
+    },
+  );
 
   it("refuses a missing payload with the generic message", async () => {
-    expect(await createNewUser(undefined as unknown as typeof validUser)).toEqual({ error: GENERIC });
+    expect(
+      await createNewUser(undefined as unknown as typeof validUser),
+    ).toEqual({ error: GENERIC });
     expectNothingTouched();
   });
 
   it("returns the auth error for a valid payload from a non-admin and creates nobody", async () => {
     mocks.requireAdmin.mockResolvedValue({ error: "Không có quyền truy cập" });
-    expect(await createNewUser(validUser)).toEqual({ error: "Không có quyền truy cập" });
+    expect(await createNewUser(validUser)).toEqual({
+      error: "Không có quyền truy cập",
+    });
     expect(mocks.serviceRole.auth.admin.createUser).not.toHaveBeenCalled();
   });
 
   it("passes blank optional text to Auth as null", async () => {
-    mocks.serviceRole.auth.admin.createUser.mockResolvedValue({ data: { user: { id: "new-id" } }, error: null });
-    expect(await createNewUser(validUser)).toEqual({ success: true, userId: "new-id" });
+    mocks.serviceRole.auth.admin.createUser.mockResolvedValue({
+      data: { user: { id: "new-id" } },
+      error: null,
+    });
+    expect(await createNewUser(validUser)).toEqual({
+      success: true,
+      userId: "new-id",
+    });
     expect(mocks.serviceRole.auth.admin.createUser).toHaveBeenCalledWith({
       email: "new.user@devspace.test",
       password: "12345678",
@@ -197,7 +298,9 @@ describe("deleteUserAccount", () => {
     ["a non-uuid string", "not-a-uuid"],
     ["a number", 42],
   ])("refuses %s before any auth check or delete", async (_label, userId) => {
-    expect(await deleteUserAccount(userId as unknown as string)).toEqual({ error: GENERIC });
+    expect(await deleteUserAccount(userId as unknown as string)).toEqual({
+      error: GENERIC,
+    });
     expectNothingTouched();
   });
 
@@ -216,10 +319,13 @@ describe("markAsRead", () => {
     ["a string id", "5"],
     ["zero", 0],
     ["null", null],
-  ])("returns nothing for %s without creating the session client", async (_label, id) => {
-    expect(await markAsRead(id as unknown as number)).toBeUndefined();
-    expect(mocks.createSupabaseServerClient).not.toHaveBeenCalled();
-  });
+  ])(
+    "returns nothing for %s without creating the session client",
+    async (_label, id) => {
+      expect(await markAsRead(id as unknown as number)).toBeUndefined();
+      expect(mocks.createSupabaseServerClient).not.toHaveBeenCalled();
+    },
+  );
 
   it("updates the notification through the caller's session for a valid id", async () => {
     expect(await markAsRead(5)).toBeUndefined();

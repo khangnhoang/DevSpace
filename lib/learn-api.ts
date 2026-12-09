@@ -146,3 +146,16 @@ export function learnOutcome(
       return { unavailable: true };
   }
 }
+
+// A page that needs several reads (the lesson page reads the lesson and the caller's progress, TM-U13 G3): the first
+// read that is not ok decides, each mapped as one read is, so a refusal of a later read is never shown as an outage.
+export function firstOutcome(
+  reads: LearnRead<unknown>[],
+  courseSlug: string,
+): LearnOutcome | null {
+  for (const read of reads) {
+    const outcome = learnOutcome(read, courseSlug);
+    if (outcome) return outcome;
+  }
+  return null;
+}

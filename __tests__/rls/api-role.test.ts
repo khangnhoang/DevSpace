@@ -10,6 +10,8 @@
 //   does not grant on (API-R9, API-R8) and stops on a privilege or an owned object it does not manage (API-R7, API-R10).
 //   TM-U5 adds column grants on lessons, enrollments and exercises in migration 20261128110449_tm_u5_api_learn_read
 //   (API-R14, API-R15); undoHomeGrants undoes them first.
+//   TM-U13 adds column grants for enrollment, progress, the admin notifications and the dashboard in migration
+//   20261208120314_tm_u13_api_enrollment_progress (API-R16, API-R17); undoHomeGrants undoes them before TM-U5's.
 //   TM-U4 (first slice) adds column grants on courses and lessons in migration 20261109145730_tm_u4_api_home_course_read
 //   (API-R11, API-R12). The replays of the TM-U3 migration and rollback (API-R5 to API-R10) start from a state where
 //   those grants are undone inside their own transaction (`undoHomeGrants`): replaying TM-U3 on top of them would stop
@@ -23,13 +25,14 @@ import {
   API_ROLE_LOCAL_PASSWORD,
   apiDatabaseUrl,
 } from "../helpers/api-role";
-import { withPg } from "./helpers";
+import { IDS, withPg } from "./helpers";
 
 const stack = inject("localStack");
 const migration = "20261108143215_devspace_api";
 const homeMigration = "20261109145730_tm_u4_api_home_course_read";
 const detailMigration = "20261110101429_tm_u4_api_course_detail_reviews";
 const learnMigration = "20261128110449_tm_u5_api_learn_read";
+const progressMigration = "20261208120314_tm_u13_api_enrollment_progress";
 
 const HOME_COURSE_COLUMNS = [
   "description",
@@ -55,6 +58,32 @@ const LEARN_COLUMNS = {
   exercises: ["lesson_id"],
   lessons: ["content", "created_at", "order_index", "video_url"],
 };
+
+// TM-U13 (AC11): exactly these columns are added. SELECT and INSERT are listed apart, because the rows below assert
+// each privilege kind on its own; no UPDATE, DELETE or table privilege is granted.
+const PROGRESS_SELECT = {
+  enrollments: ["created_at"],
+  profiles: ["full_name"],
+  user_progress: ["completed_at", "lesson_id", "user_id"],
+};
+const PROGRESS_INSERT = {
+  enrollments: ["course_id", "user_id"],
+  notifications: [
+    "actor_id",
+    "link",
+    "message",
+    "receiver_id",
+    "title",
+    "type",
+  ],
+  user_progress: ["lesson_id", "user_id"],
+};
+const qualified = (columns: Record<string, string[]>, prefix = "") =>
+  Object.entries(columns)
+    .flatMap(([table, names]) =>
+      names.map((name) => `${prefix}${table}.${name}`),
+    )
+    .sort();
 
 // Functions of public, auth and storage that devspace_api can execute through PUBLIC, recorded on the local stack
 // (CLI 2.121.0 images). A difference is a change of effective privilege: read it before editing this list.
@@ -135,6 +164,9 @@ const detailUp = () => readBody("migrations", `${detailMigration}.sql`);
 const detailDown = () => readBody("rollbacks", `${detailMigration}.down.sql`);
 const learnUp = () => readBody("migrations", `${learnMigration}.sql`);
 const learnDown = () => readBody("rollbacks", `${learnMigration}.down.sql`);
+const progressUp = () => readBody("migrations", `${progressMigration}.sql`);
+const progressDown = () =>
+  readBody("rollbacks", `${progressMigration}.down.sql`);
 
 async function homeColumns(owner: pg.Client) {
   return (
@@ -154,6 +186,7 @@ async function homeColumns(owner: pg.Client) {
 // checks both ends, so a rollback that stopped working or a committed state that lost the grants fails here, not in
 // a replay that would then prove something else.
 async function undoHomeGrants(owner: pg.Client) {
+  await owner.query(await progressDown());
   await owner.query(await learnDown());
   await owner.query(await detailDown());
   expect(
@@ -275,10 +308,7 @@ describe("devspace_api role", () => {
          join pg_namespace n on n.oid = c.relnamespace
          where n.nspname in ('public', 'auth', 'storage') and c.relkind in ('r', 'v', 'm', 'p', 'f')
            and a.attnum > 0 and not a.attisdropped
-           and (has_column_privilege($1, c.oid, a.attnum, 'SELECT')
-             or has_column_privilege($1, c.oid, a.attnum, 'INSERT')
-             or has_column_privilege($1, c.oid, a.attnum, 'UPDATE')
-             or has_column_privilege($1, c.oid, a.attnum, 'REFERENCES'))
+           and has_column_privilege($1, c.oid, a.attnum, 'SELECT')
          order by 1`,
         [API_ROLE],
       );
@@ -292,16 +322,31 @@ describe("devspace_api role", () => {
           ...Object.entries(LEARN_COLUMNS).flatMap(([table, names]) =>
             names.map((name) => `public.${table}.${name}`),
           ),
+          ...qualified(PROGRESS_SELECT, "public."),
           "public.profiles.id",
           "public.profiles.role",
         ].sort(),
       );
+      const columnInserts = await owner.query(
+        `select n.nspname || '.' || c.relname || '.' || a.attname as column
+         from pg_attribute a
+         join pg_class c on c.oid = a.attrelid
+         join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname in ('public', 'auth', 'storage') and c.relkind in ('r', 'v', 'm', 'p', 'f')
+           and a.attnum > 0 and not a.attisdropped
+           and has_column_privilege($1, c.oid, a.attnum, 'INSERT')
+         order by 1`,
+        [API_ROLE],
+      );
+      expect(columnInserts.rows.map((row) => row.column)).toEqual(
+        qualified(PROGRESS_INSERT, "public."),
+      );
       const columnWrites = await owner.query(
         `select c.relname, a.attname
          from pg_attribute a join pg_class c on c.oid = a.attrelid
-         where c.relnamespace = 'public'::regnamespace
+         where c.relnamespace in ('public'::regnamespace, 'auth'::regnamespace, 'storage'::regnamespace)
            and a.attnum > 0 and not a.attisdropped
-           and has_column_privilege($1, c.oid, a.attnum, 'INSERT,UPDATE,REFERENCES,SELECT WITH GRANT OPTION')`,
+           and has_column_privilege($1, c.oid, a.attnum, 'UPDATE,REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION')`,
         [API_ROLE],
       );
       expect(columnWrites.rows).toEqual([]);
@@ -772,9 +817,19 @@ describe("devspace_api role", () => {
       await owner.query("begin");
       try {
         const committed = await snapshot(owner);
+        await owner.query(await progressDown());
+        const beforeProgress = await snapshot(owner);
+        expect(differing(committed, beforeProgress)).toEqual(
+          [
+            ...new Set([
+              ...qualified(PROGRESS_SELECT, "column public."),
+              ...qualified(PROGRESS_INSERT, "column public."),
+            ]),
+          ].sort(),
+        );
         await owner.query(await learnDown());
         const beforeLearn = await snapshot(owner);
-        expect(differing(committed, beforeLearn)).toEqual(
+        expect(differing(beforeProgress, beforeLearn)).toEqual(
           Object.entries(LEARN_COLUMNS)
             .flatMap(([table, columns]) =>
               columns.map((column) => `column public.${table}.${column}`),
@@ -815,6 +870,8 @@ describe("devspace_api role", () => {
         await owner.query(await detailUp());
         expect(differing(beforeLearn, await snapshot(owner))).toEqual([]);
         await owner.query(await learnUp());
+        expect(differing(beforeProgress, await snapshot(owner))).toEqual([]);
+        await owner.query(await progressUp());
         expect(
           differing(committed, await snapshot(owner)),
           "the migration puts back exactly what the rollback took",
@@ -860,10 +917,6 @@ describe("devspace_api role", () => {
 
       // The grant names columns, so every other column of these tables stays refused even next to a granted one.
       await refused(client, "select user_id, id from public.enrollments");
-      await refused(
-        client,
-        "select user_id, created_at from public.enrollments",
-      );
       for (const column of [
         "id",
         "question",
@@ -882,9 +935,10 @@ describe("devspace_api role", () => {
       await refused(client, "update public.lessons set content = 'x'");
       await refused(client, "update public.lessons set video_url = 'x'");
       await refused(client, "update public.enrollments set course_id = 1");
+      // TM-U13 grants insert (user_id, course_id); any other column of a new row stays refused (API-R16).
       await refused(
         client,
-        "insert into public.enrollments (user_id, course_id) values (gen_random_uuid(), 1)",
+        "insert into public.enrollments (user_id, course_id, created_at) values (gen_random_uuid(), 1, now())",
       );
       await refused(client, "delete from public.enrollments");
       await refused(client, "update public.exercises set lesson_id = 1");
@@ -910,6 +964,8 @@ describe("devspace_api role", () => {
               [API_ROLE],
             )
           ).rows.map((row) => row.column as string);
+        // TM-U5 on its own: TM-U13's grants on enrollments are undone first, inside this transaction.
+        await owner.query(await progressDown());
         const before = await columns();
         await owner.query(await learnDown());
         const after = await columns();
@@ -927,6 +983,190 @@ describe("devspace_api role", () => {
         );
         await owner.query(await learnUp());
         expect(await columns()).toEqual(before);
+      } finally {
+        await owner.query("rollback");
+      }
+    });
+  });
+
+  // The early trial of TM-U13 (plan, section 3) and AC11: each write the routes make, as the role itself, inside a
+  // transaction that is rolled back, so the committed state never changes. The learner is enrolled nowhere and has no
+  // progress in the seed, so the first insert of each pair must return a row and the repeat none.
+  it("[API-R16] [AC11] writes a free enrollment, progress and notifications with no sequence privilege, conflicts on the duplicate unique pairs, and is refused everything else", async () => {
+    const before = await withPg(async (owner) => ({
+      enrollments: (
+        await owner.query(
+          "select count(*)::int as n from public.enrollments where user_id = $1",
+          [IDS.learner],
+        )
+      ).rows[0].n as number,
+      progress: (
+        await owner.query(
+          "select count(*)::int as n from public.user_progress where user_id = $1",
+          [IDS.learner],
+        )
+      ).rows[0].n as number,
+      uniques: (
+        await owner.query(
+          `select conrelid::regclass::text as rel, count(*)::int as n from pg_constraint
+           where contype = 'u' and conrelid in ('public.enrollments'::regclass, 'public.user_progress'::regclass)
+           group by 1 order by 1`,
+        )
+      ).rows,
+    }));
+    expect(before.enrollments, "the learner is enrolled nowhere").toBe(0);
+    expect(before.progress, "the learner has no progress").toBe(0);
+    expect(
+      before.uniques,
+      "the conflicts below run against both duplicate unique constraints of each table",
+    ).toEqual([
+      { rel: "enrollments", n: 2 },
+      { rel: "user_progress", n: 2 },
+    ]);
+
+    await asApi(async (client) => {
+      await client.query("begin");
+      try {
+        const enrollment = `insert into public.enrollments (user_id, course_id) values ($1, 1)
+           on conflict (user_id, course_id) do nothing returning user_id, course_id, created_at`;
+        expect(
+          (await client.query(enrollment, [IDS.learner])).rows,
+        ).toHaveLength(1);
+        expect(
+          (await client.query(enrollment, [IDS.learner])).rows,
+          "a repeat conflicts and inserts nothing",
+        ).toHaveLength(0);
+
+        const progress = `insert into public.user_progress (user_id, lesson_id) values ($1, 1)
+           on conflict (user_id, lesson_id) do nothing returning user_id, lesson_id, completed_at`;
+        expect((await client.query(progress, [IDS.learner])).rows).toHaveLength(
+          1,
+        );
+        expect(
+          (await client.query(progress, [IDS.learner])).rows,
+          "a repeat conflicts and inserts nothing",
+        ).toHaveLength(0);
+
+        const notified = await client.query(
+          `insert into public.notifications (receiver_id, actor_id, title, message, link, type)
+           values ($1, $2, 'api-r16', 'api-r16', '/admin', 'enrollment')`,
+          [IDS.admin, IDS.learner],
+        );
+        expect(notified.rowCount).toBe(1);
+
+        const read = await client.query(
+          `select e.created_at, p.full_name, up.completed_at
+           from public.enrollments e
+           join public.profiles p on p.id = e.user_id
+           join public.user_progress up on up.user_id = e.user_id
+           where e.user_id = $1`,
+          [IDS.learner],
+        );
+        expect(read.rows).toHaveLength(1);
+
+        // Every failed statement aborts the transaction, so each runs under its own savepoint.
+        const refusedHere = async (sql: string) => {
+          await client.query("savepoint probe");
+          await refused(client, sql);
+          await client.query("rollback to savepoint probe");
+        };
+        await refusedHere(
+          "insert into public.enrollments (user_id, course_id) values (gen_random_uuid(), 1) returning id",
+        );
+        await refusedHere(
+          "insert into public.user_progress (id, user_id, lesson_id) values (999, gen_random_uuid(), 1)",
+        );
+        await refusedHere(
+          "insert into public.user_progress (user_id, lesson_id) values (gen_random_uuid(), 1) returning id",
+        );
+        await refusedHere(
+          "insert into public.notifications (receiver_id, title, is_read) values (gen_random_uuid(), 'x', true)",
+        );
+        await refusedHere(
+          "insert into public.notifications (receiver_id, title) values (gen_random_uuid(), 'x') returning id",
+        );
+        await refusedHere("select id from public.notifications");
+        await refusedHere("select id from public.user_progress");
+        await refusedHere("select email from public.profiles");
+        await refusedHere(
+          `insert into public.user_progress (user_id, lesson_id) values ('${IDS.learner}', 1)
+           on conflict (user_id, lesson_id) do update set completed_at = now()`,
+        );
+        await refusedHere("update public.user_progress set lesson_id = 1");
+        await refusedHere("update public.notifications set is_read = true");
+        await refusedHere("update public.profiles set full_name = 'x'");
+        await refusedHere("delete from public.user_progress");
+        await refusedHere("delete from public.notifications");
+        await refusedHere("delete from public.enrollments");
+        await refusedHere("truncate public.user_progress");
+        await refusedHere("truncate public.notifications");
+        await refusedHere("select nextval('public.user_progress_id_seq')");
+      } finally {
+        await client.query("rollback");
+      }
+    });
+
+    const after = await withPg(async (owner) => ({
+      enrollments: (
+        await owner.query(
+          "select count(*)::int as n from public.enrollments where user_id = $1",
+          [IDS.learner],
+        )
+      ).rows[0].n as number,
+      progress: (
+        await owner.query(
+          "select count(*)::int as n from public.user_progress where user_id = $1",
+          [IDS.learner],
+        )
+      ).rows[0].n as number,
+      notifications: (
+        await owner.query(
+          "select count(*)::int as n from public.notifications where title = 'api-r16'",
+        )
+      ).rows[0].n as number,
+    }));
+    expect(after, "the trial was rolled back").toEqual({
+      enrollments: 0,
+      progress: 0,
+      notifications: 0,
+    });
+  });
+
+  it("[API-R17] [AC11] the TM-U13 rollback removes exactly its grants and keeps TM-U5's enrollment read, and its migration puts them back", async () => {
+    const columns = async (owner: pg.Client, privilege: "SELECT" | "INSERT") =>
+      (
+        await owner.query(
+          `select c.relname || '.' || a.attname as column
+           from pg_attribute a join pg_class c on c.oid = a.attrelid
+           where c.relnamespace = 'public'::regnamespace
+             and c.relname in ('enrollments', 'user_progress', 'notifications', 'profiles')
+             and a.attnum > 0 and not a.attisdropped
+             and has_column_privilege($1, c.oid, a.attnum, $2)
+           order by 1`,
+          [API_ROLE, privilege],
+        )
+      ).rows.map((row) => row.column as string);
+    await withPg(async (owner) => {
+      await owner.query("begin");
+      try {
+        const selects = await columns(owner, "SELECT");
+        const inserts = await columns(owner, "INSERT");
+        await owner.query(await progressDown());
+        const selectsAfter = await columns(owner, "SELECT");
+        expect(
+          selects.filter((column) => !selectsAfter.includes(column)),
+        ).toEqual(qualified(PROGRESS_SELECT));
+        expect(selectsAfter).toEqual([
+          "enrollments.course_id",
+          "enrollments.user_id",
+          "profiles.id",
+          "profiles.role",
+        ]);
+        expect(inserts).toEqual(qualified(PROGRESS_INSERT));
+        expect(await columns(owner, "INSERT")).toEqual([]);
+        await owner.query(await progressUp());
+        expect(await columns(owner, "SELECT")).toEqual(selects);
+        expect(await columns(owner, "INSERT")).toEqual(inserts);
       } finally {
         await owner.query("rollback");
       }

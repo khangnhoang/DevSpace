@@ -160,4 +160,31 @@ describe("CompleteLessonBtn (TM-U13 AC3, AC9)", () => {
     await act(async () => button.click());
     expect(completeLesson).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ["intro#practice", "/learn/c/intro%23practice"],
+    ["a b?x=1", "/learn/c/a%20b%3Fx%3D1"],
+  ])(
+    "[R13a] a next lesson slug %s is pushed encoded, as %s",
+    async (slug, path) => {
+      completeLesson.mockResolvedValue({ saved: true, hasExercise: false });
+      renderButton(slug);
+      await act(async () => screen.getByRole("button").click());
+      expect(push).toHaveBeenCalledWith(path);
+    },
+  );
+
+  it("[R13a] the quiz path encodes the course and lesson slugs", async () => {
+    completeLesson.mockResolvedValue({ saved: false, hasExercise: true });
+    render(
+      <CompleteLessonBtn
+        lessonId={7}
+        nextLessonSlug={null}
+        courseSlug="c d"
+        currentLessonSlug="intro#practice"
+      />,
+    );
+    await act(async () => screen.getByRole("button").click());
+    expect(push).toHaveBeenCalledWith("/learn/c%20d/intro%23practice/quiz");
+  });
 });

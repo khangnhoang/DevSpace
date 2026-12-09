@@ -170,9 +170,8 @@ export default function LearnClient({
             <div />
           )}
 
-          {/* Keyed by the lesson: the button keeps its lock after a save that leaves the page, and the router keys this
-              segment by its param name, not its value, so each lesson gets a fresh button rather than relying on a
-              remount. */}
+          {/* Keyed by the lesson as a defence: the button keeps its lock after a save that leaves the page, so each lesson
+              gets a fresh lock even if an instance were reused. */}
           <CompleteLessonBtn
             key={lesson.id}
             lessonId={lesson.id}

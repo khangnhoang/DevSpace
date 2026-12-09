@@ -57,6 +57,10 @@ export default function CompleteLessonBtn({
     }, 250);
   };
 
+  // A slug is free text (a `#` or `?` would otherwise turn the push into a hash or query change on this page, which
+  // the lock below would leave disabled), so each segment is encoded.
+  const coursePath = `/learn/${encodeURIComponent(courseSlug)}`;
+
   const handleFinishLesson = async () => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -78,7 +82,9 @@ export default function CompleteLessonBtn({
         // Giả sử đường dẫn quiz của bạn là /learn/[course]/[lesson]/quiz
         // Bạn thay đường dẫn bên dưới cho đúng với router của bạn nhé
         leaving = true;
-        router.push(`/learn/${courseSlug}/${currentLessonSlug}/quiz`);
+        router.push(
+          `${coursePath}/${encodeURIComponent(currentLessonSlug)}/quiz`,
+        );
         return; // Dừng lại, không chạy logic bên dưới
       }
 
@@ -88,11 +94,11 @@ export default function CompleteLessonBtn({
         toast.success("Đã hoàn thành bài học!");
         router.refresh();
         if (nextLessonSlug) {
-          router.push(`/learn/${courseSlug}/${nextLessonSlug}`);
+          router.push(`${coursePath}/${encodeURIComponent(nextLessonSlug)}`);
         } else {
           fireConfetti();
           setTimeout(() => {
-            router.push(`/learn/${courseSlug}/finish`);
+            router.push(`${coursePath}/finish`);
           }, 1500);
         }
       }

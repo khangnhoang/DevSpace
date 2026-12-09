@@ -70,8 +70,9 @@ export default async function QuizPage({ params }: Props) {
   const currentIndex = allLessons.findIndex((i) => i.slug === slug);
   const nextLesson =
     currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : null;
+  // Slugs are free text, so each segment is encoded (the route decodes them again).
   const nextLessonPath = nextLesson
-    ? `/learn/${course}/${nextLesson.slug}`
+    ? `/learn/${encodeURIComponent(course)}/${encodeURIComponent(nextLesson.slug)}`
     : null;
 
   return (

@@ -4,6 +4,14 @@ Problems that no open program owns. This is not a program: it has no plan and no
 
 ## Open
 
+### BL-P21: lesson and course slugs accept any text and break the learner URLs
+
+- Status: Open (2026-12-09, found by Codex in TM-U13 diff round 9; outside TM-U13, which only encodes the slugs in the completion navigations).
+- Problem: an admin can save a lesson or course slug with `#`, `?`, `/` or spaces. The learner pages build their links and pushes from the slug, so a raw slug turns a link into a hash or query change on the current page, or into another path. TM-U13 encodes the completion button's pushes and the quiz page's next-lesson path, but the other learner links (the sidebar, "Bài trước", "Bài sau", the course page) still interpolate the raw slug.
+- Evidence: `lib/schemas/admin-content-forms.ts` gives the course and lesson `slug` only `requiredText`, and its header comment records that the AF-U5 forms add no slug format the database lacks. In the baseline migration, `lessons.slug` has only `NOT NULL` and `lessons_slug_key UNIQUE`, and `courses.slug` only `NOT NULL`.
+- Direction: in a later unit, a slug format rule (lowercase kebab-case) in the admin schemas and server-side writes, possibly a check constraint after checking the existing rows, and a decision on whether `courses.slug` needs a unique constraint.
+- Exit condition: a slug outside the agreed format cannot be saved, and every learner URL built from a stored slug resolves to its page.
+
 ## Resolved
 
 One line each: ID, status, one-line outcome. Details stay in Git.

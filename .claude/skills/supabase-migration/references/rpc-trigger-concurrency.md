@@ -7,7 +7,7 @@ Read this when adding, changing or reviewing an RPC, trigger, SQL helper, lock, 
 Use an RPC when an operation must be atomic, permission-sensitive or concurrency-safe in the database; not to hide ordinary CRUD. Before writing one:
 
 1. Inspect existing RPCs and helpers (the snapshot lists definitions). Check that every RPC the code calls is defined in the migrations; a call to a missing one fails at runtime.
-2. Decide whether `security definer` is needed. If so, set a fixed `search_path` (for example `set search_path = public`), check the caller's permission and the row's current state inside the function, and revoke execute from `public, anon, authenticated` before granting it to the intended role.
+2. Decide whether `security definer` is needed. If so, follow [PostgreSQL guidance](https://www.postgresql.org/docs/17/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY). Prefer `SET search_path = ''` and schema-qualify application objects. If a nonempty path is needed, use only trusted schemas that untrusted roles cannot write to and put `pg_temp` last. In either case, check the caller's permission and the row's current state inside the function, and revoke execute from `public, anon, authenticated` before granting it to the intended role.
 3. Make a retryable transition idempotent and avoid duplicate side effects.
 4. Return only what the caller needs.
 5. Update the calling action and the contract in the same plan.
@@ -27,7 +27,7 @@ For counters, reservations, payments, webhooks, enrollment and status changes:
 - never call an external service inside the lock;
 - make retries safe and plan relevant duplicate/competing requests through [test-quality-strategy](../../test-quality-strategy/SKILL.md#coverage-model); identify contenders and assert the final persisted invariant. Sequential retry and stale-tab interaction do not prove concurrency; independent requests/connections and controlled synchronization may be needed.
 
-DevSpace cases: coupon use counts and reservation, approving or rejecting a payment together with its enrollment, duplicate submit.
+DevSpace cases: coupon use counts and reservation, [payment transitions](../../server-actions/references/uploads-and-payments.md#payments-and-coupons), duplicate submit.
 
 ## Verification details
 

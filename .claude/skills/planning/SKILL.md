@@ -1,15 +1,15 @@
 ---
 name: planning
-description: "Planning workflow for DevSpace work past the small-task conditions: repository discovery, Owner decisions, master vs detail plan, PR breakdown and batching small independent items into one PR, acceptance, unit sizing, early feasibility checks, verification and manual QA matrix, and the implementor brief. Use before coding anything that is not a small task, when splitting work into PRs or batching small items into one, or when writing or revising a plan."
+description: "Formal planning for DevSpace: discovery, Owner decisions, master and detail plans, PR splits and batches, acceptance, verification, QA matrices and implementor briefs. Use for planned flow, explicit planning requests, PR breakdown or an implementor handoff."
 ---
 
 # Planning
 
 ## Use when / do not use when
 
-Use when the work is not a small task (`docs/agent-loops.md` Sizing owns the four conditions and the medium and large flows): unclear scope, several files or domains, a schema, RLS, auth, payment or permission change, PR splitting, batching small independent items into one PR, a plan to write or revise, or an implementation brief to hand to the implementor.
+Use for planned flow under `docs/agent-loops.md` (Sizing), an explicit planning request, writing or revising a plan, preparing an implementor brief or deciding PR splits or batches. For PR breakdown alone use the relevant procedure without changing the task's size.
 
-Do not use for a single small task the Owner named (Main implements directly), a pure text fix, or implementing an already approved plan with no new conflict. Planning-only and read-only requests stay non-implementation: "analyze", "inspect" or "plan" is not permission to code.
+Skip for routine direct implementation, including a Medium task's internal preparation, and for executing an approved plan with no new conflict. Analysis, inspection and planning requests alone grant no implementation.
 
 Doc shape (master plan, detail plan, progress, problems) belongs to `program-docs`; read it before writing or reshaping plan files. Domain rules belong to `supabase-migration`, `server-actions`, `frontend-design` and `frontend-workflow`; read those that match and reconcile them before ordering work.
 
@@ -28,14 +28,14 @@ Doc shape (master plan, detail plan, progress, problems) belongs to `program-doc
 8. **Acceptance** as actor + action + condition + expected result ("A learner cannot read paid lesson content without enrolling"), never "the feature works".
 9. **Verification and manual QA.** Allocate observable guarantees to assertions, layers, existing/new test locations and prerequisites under [test-quality-strategy](../test-quality-strategy/SKILL.md#select-checks-from-the-contract); use only current commands from its [command table](../test-quality-strategy/SKILL.md#which-command-for-which-change). Name bounded fixture/helper extensions or concrete blockers with their resolution. Plan residual manual scenarios with individual reasons (`frontend-workflow`), retaining explicit Owner QA and approved feature minima. When the plan has a hosted rollout, keep Main's simulated-role SQL postflight (`supabase-migration`); a policy/grant change plans RLS tests. Name what cannot be checked. For data/role-dependent verification, read [qa-matrix.md](references/qa-matrix.md) and write the allocation and residual QA matrix.
 10. **Risks** with impact, mitigation and the earliest checkpoint that exposes them. Expose high-risk assumptions early within a valid order. Each material feasibility assumption has its check and the observation that settles it before any work that depends on it starts: the smallest trial on the intended execution path when the risk sits at an integration boundary (a tool, a session, a hosted or cross-process step). A trial that has not run stays pending and names the work that waits for it. A failed or blocked prerequisite is reported at once with what waits and the smallest condition to resume.
-11. **Self-review** the plan (method in `code-review`), then report with a `Tự review` block. Whether the plan goes to the Codex gate, and the review of a migration before it is applied, follow `AGENTS.md` sections 2 and 3.
+11. **Self-review** the plan (method in `code-review`). Report findings under `docs/agent-loops.md` (Self-review). See `AGENTS.md` sections 2 and 3 for the plan gate and migration review requirements by environment.
 
 ## Git and approval
 
 - No git action on a plan unless the Owner asked for it. By default a plan is not committed at all.
 - If the Owner granted a commit, commit the plan only after its review passes (self-review, plus Codex PASS when the work is gated or requested). Review rounds run on the uncommitted file; give Codex the working-tree file and a `git diff` against the last committed revision. Keep fixes uncommitted until the pass.
-- Plan approval and implementation permission are separate Owner grants, and so are the git, remote and hosted grants owned by `AGENTS.md` section 4. A review verdict grants none of them (`docs/agent-loops.md`, Precedence). A clear current instruction may state the behavior and grant implementation in one turn.
-- After the plan passes its review (self-review, or Codex PASS when the work is gated), Main summarizes in chat what the Owner must read in the plan (the Owner decisions, the binding Spec items, the risks), then asks the grants in this order: approve the plan, commit the plan (only when the plan is a file), implement, following `AGENTS.md` section 6 (Asking decisions).
+- For formal plans, plan approval and implementation permission are separate Owner grants, and so are the git, remote and hosted grants owned by `AGENTS.md` section 4. A review verdict grants none of them (`docs/agent-loops.md`, Precedence). A clear current instruction may state the behavior and grant implementation in one turn.
+- For planned execution, after self-review and any required Codex PASS, Main summarizes in chat what the Owner must read in the plan (the Owner decisions, the binding Spec items, the risks), then asks for missing grants in this order: approve the plan, commit the plan (only when the plan is a file), implement, following `AGENTS.md` section 6 (Asking decisions).
 - A PR split is an approval boundary, not a git operation.
 
 ## Planning a program

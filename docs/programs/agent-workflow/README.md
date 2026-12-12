@@ -16,6 +16,7 @@ One line each: number, date, decision. The decisions of each initiative stay in 
 3. (2026-10-25) A `skill-authoring` skill owns how skills and references are written and maintained, the procedural rules of `.claude/rules.md` section 8 move into it, and `npm run docs:check` checks skill shape; this replaces the D4 reason for dropping FEAT-009 (U5 D1 to D3).
 4. (2026-11-05) Instruction audits compare requirements under the same conditions; the audit follow-up allows Playwright CLI manual QA on the dev stack while E2E debugging stays inside the managed test run.
 5. (2026-11-14) Skills cite no problem or feature identifier and `npm run docs:check` enforces it; a program's exception to the Codex gate lives in that program's plan as an Owner decision, not in `AGENTS.md`; the implementor stays a separate session (AW-U14 D1 to D3).
+6. (2026-12-12) Main handles bounded Small and Medium work directly after discovery. Keep independent gates for large or high-risk work and explicit program requirements. Scale local regression and mutation checks to risk, retain self-review and report findings briefly.
 
 ## 3. Invariants
 
@@ -51,6 +52,6 @@ At most one initiative has an open plan at a time. A closed initiative keeps its
 ## 5. Opening an initiative
 
 1. The Owner names the work. Main confirms it is inside the boundary above (an initiative belongs to exactly one program) and that no initiative of this program has an open plan (ADR 0002).
-2. A small task that meets the small-task conditions (`docs/agent-loops.md`, Sizing) needs no plan and no row; it is recorded as one milestone in `progress.md`.
+2. Size the work under `docs/agent-loops.md` (Sizing). Record direct work as a milestone in `progress.md` without an initiative plan or row.
 3. Otherwise Main writes the detail plan at `implementation-plans/aw-u<n>-<slug>/plan.md` from the detail-plan template, with the next `AW-U<n>` under the allocation rule in `program-docs`, adds its row above, and self-reviews it. The plan gets the Codex gate whenever `AGENTS.md` sections 2 and 3 require it for its size and risk.
 4. The Owner approves the plan; State in `progress.md` then names the initiative and its revision.

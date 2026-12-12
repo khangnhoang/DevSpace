@@ -14,7 +14,7 @@ Work runs as three programs in this order, each split into small pull requests:
 2. `infrastructure`: test infrastructure (Vitest/Playwright), an isolated local environment with seed data, and real CI (GitHub Actions: lint, typecheck, build, later tests).
 3. `techstack-migration`: the move to Next.js + NestJS + PostgreSQL.
 
-Do not modernize a part that the migration will replace anyway (for example the Supabase auth helpers). shadcn, Zod and React Hook Form are adopted incrementally in a separate foundation PR, not inside `agent-workflow`.
+Do not modernize a part that the migration will replace anyway. The Supabase auth helpers are now retained under [ADR 0008](0008-backend-architecture-and-hosting.md). shadcn, Zod and React Hook Form are adopted incrementally in a separate foundation PR, not inside `agent-workflow`.
 
 ## Consequences
 

@@ -13,7 +13,7 @@ Read this when an action reads or writes a file, a Storage path, a payment or co
 
 - The price, discount and final amount come from the database rows on the server, never from the request.
 - A coupon's validity (active, within dates, usage limit) is checked on the server in the same operation that uses it. The client-side coupon check in the payment modal is only UX. Usage counts and reservations are race-sensitive: see `supabase-migration` (RPC and concurrency) before changing how they are counted.
-- Approving or rejecting an order checks the current status in the write and changes the enrollment together with it. Do not run the same transition twice.
+- Both transitions require `pending` in the write. `approve_payment` marks the payment successful and ensures enrollment in one transaction. `close_pending_payment` marks a rejected or cancelled order as failed and releases any reserved coupon use in the same transaction, leaving enrollment unchanged. A retry must not repeat either effect.
 - Do not update payment or enrollment state from an unverified event. Do not log whole payment payloads or secrets.
 
 ## Email links and external callbacks

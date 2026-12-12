@@ -14,9 +14,9 @@ Read this when you write or review an rls test, change the seed for one, or debu
 
 ## Reading results
 
-- A denied write asserts `expectDenied(error)`, which requires code `42501` (RLS or privilege), then reads the table back through `fixtures` to prove nothing was written. A constraint error (`23505`, `23503`) never counts as a denial: the policy was not reached.
-- A write that a policy filters out (an `update` or `delete` on a row the actor cannot see) returns no error and zero rows: assert `data` equals `[]`, then read the row back to prove it is unchanged.
-- A column the actor has no grant on answers `42501`; a column that does not exist answers `42703`.
+- A denied write asserts `expectDenied(error)`, which requires code `42501` (RLS or privilege), then reads the table back through `fixtures` to prove nothing was written. A constraint error (`23505`, `23503`) never counts as a denial: PostgreSQL evaluates applicable `WITH CHECK` expressions before constraints. A constraint failure does not prove a permission denial.
+- For a policy-filtered `update` or `delete`, assert no error. Expect `data` to equal `[]` only when requesting a list of returned rows with `.select()`. With or without returned rows, verify through `fixtures` that the target existed before the write and remains unchanged afterwards.
+- Distinguish a missing column grant (`42501`) from a missing column. Assert the error for the actual query: selecting an undefined column in SQL yields `42703`, while a missing column in the PostgREST `columns` parameter yields `PGRST204`.
 - A select that must return nothing first proves, through `fixtures`, that the hidden rows exist. Otherwise an empty seed passes for the wrong reason.
 - Add `.select()` to a write only when the actor may read the row back. PostgREST reports a denied read-back of the new row as an insert error (`42501`), which looks like a denied insert. When the actor cannot read the row, insert without returning and verify through `fixtures`.
 
@@ -30,7 +30,7 @@ Read this when you write or review an rls test, change the seed for one, or debu
 
 ## Adding a test for a policy or grant change
 
-1. Name the actor, the command (select, insert, update, delete) and the USING and WITH CHECK predicate you expect.
-2. Add one allowed test and one denied test per changed command, including owner, enrolled, other-user, anon and admin where they differ.
+1. Name the actor, the command (select, insert, update, delete) and the applicable policy predicates or grants.
+2. Test allowed and denied paths for each changed command wherever those paths exist. Distinguish anon, unenrolled and enrolled learners, owner, other user and admin where their access differs. If all affected actors are denied, explain why no positive case exists for that command and verify each distinct denial. Check any retained access separately.
 3. Choose stable invented seed data or temporary owned fixtures under Test data, then run the affected tests through `npm test` under [Verification stages](../SKILL.md#verification-stages). The command resets the test stack when the migrations or seed changed; select any repeated run under [Repeatability checks](../SKILL.md#repeatability-checks), not automatically because an rls test changed.
 4. Check the test fails when the policy is broken, for example by loosening it in the migration under test and restoring it afterwards; the changed migration hash makes the next `npm test` reset the test stack, so no manual SQL on a stack is needed.

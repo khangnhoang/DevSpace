@@ -24,7 +24,7 @@ Local read-only inspection alone (for example `git status`, `git log` or `git di
 
 Run `git branch --show-current` and `git status --short`. If the tree is dirty, identify and keep pre-existing changes: do not revert, stage or commit them, and stop if ownership cannot be told.
 
-New task branch: read [branch-and-commit.md](references/branch-and-commit.md). Short form: branch independent work from the latest `main` (fetch and fast-forward only with permission when it touches the network) and stacked work, which really depends on unmerged work, from that verified dependency head; name it `<type>/<kebab-name>` (`feat fix refactor test docs chore perf ci`, never `claude/` or `agent/`), and stop if the base or a dependency on unmerged work is unclear.
+Read [Branch start, commit and history](references/branch-and-commit.md) before starting or switching branches. Verify the base and dependencies before branching. Never use `claude/` or `agent/` as branch prefixes.
 
 ## Format the changed files
 
@@ -46,7 +46,7 @@ When the work is done, report as `docs/agent-loops.md` Loop 1 (Report) says, wit
 
 ## Push, PR, CI and merge
 
-Read [pr-and-ci.md](references/pr-and-ci.md) before any push, PR, CI or merge request. Short form (the grants are owned by `AGENTS.md` section 4): a normal push needs a clean tree and the exact branch and range; a PR needs the head already on the remote; the PR title and body follow `.github/pull_request_template.md` and state only what really ran; under a grant to create or update the PR, when its CI ends, red or green, Main writes the result into the body's `CI result` section and stops unless a separately granted next action passes its gates (inspect or watch alone writes nothing); the CI jobs, which block and how to read a failure are in `pr-and-ci.md` (`gh pr checks --watch`); merge and auto-merge follow "Merge" in `pr-and-ci.md`; after a merge, follow "Production gate" in `pr-and-ci.md`. Who may fix CI, and how many rounds, is owned by `docs/agent-loops.md` Loop 3 and `AGENTS.md` section 4.
+Read [Push, PR, CI and merge](references/pr-and-ci.md) before any push, PR, CI or merge request, including inspection and post-merge monitoring. Follow `docs/agent-loops.md` Loop 3 for the requested mode and CI-fix limits.
 
 ## Stop when
 

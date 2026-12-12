@@ -36,15 +36,7 @@ The most common shape is `{ error: string }` on a failure and `{ success: true, 
 
 ## Nest endpoints (`backend/`)
 
-A controller route is a public HTTP endpoint with the same hostile-argument rules as an action, and the rules above (authorize before access, derive owner, role, price and status on the server, generic Vietnamese messages, repeat-safe transitions) apply unchanged. The API enforces part of them for every route, so a route author keeps these in mind:
-
-- **Default deny.** Every route needs a session unless it carries `@Public()` (`backend/src/auth/decorators.ts`); a test enumerates the registered routes and names the public ones, so a new public route is a visible decision. A payment or admin class operation carries `@Sensitive()`, so the session guard asks Auth on every call instead of trusting its 30-second cache. Role and ownership checks stay in the handler or a route guard, never in the cache.
-- **Order.** Global guards (CSRF, then session), then route guards, then interceptors (the body is read here, after the guards, so a refused caller's body is never read), then pipes, then the handler. A new guard or interceptor is placed by this order, and a row proves it.
-- **Validation.** The handler parses with `ZodPipe` and a schema from `lib/schemas/` (the same module an action uses; its import rule under Validate on the server keeps it inside the API build). A parse failure answers 400 with the one generic message, never Zod's issue list.
-- **Limits.** JSON bodies are 4 MiB, one upload file is 2 MiB (`uploadFile`), a request ends at 60 seconds (`backend/src/common/limits.ts`). A route that needs more is a decision to bring to the plan, not a local constant.
-- **State changes and cookies.** For a non-GET request with a nonempty cookie header, the [CSRF guard logic](../../../backend/src/auth/csrf.ts) requires at least one of `Sec-Fetch-Site` and `Origin`. Every supplied header must pass its own check (`same-origin` for the former, an allowed origin for the latter). See the [guard tests](../../../__tests__/api/guards.test.ts). Next server code calls the API only through `lib/api.server.ts`, which sets the app's Origin; the browser reaches it only through the `/api/*` rewrite of `proxy.ts` and never on the API's own address.
-- **Database.** The API connects as the `devspace_api` role. Its migrations define the direct grants: schema usage, `profiles.id` and `profiles.role`, and the named columns its public reads need. Use column grants so private lesson and profile data stay closed. `__tests__/rls/api-role.test.ts` checks effective privileges, including those inherited through `PUBLIC`. Read through `DbService.connection()`, which verifies the role before returning the Drizzle instance. Add any new grant in its own migration (`supabase-migration`).
-- **Tests.** A route is proven in the `api` project (`__tests__/api/`, run by `npm test`) with a real API process, and a through-Next row in `__tests__/e2e/api-topology.spec.ts` when the browser path matters ([test-quality-strategy](../test-quality-strategy/SKILL.md)).
+Read [Nest endpoints](references/nest-endpoints.md) when designing, implementing or reviewing a Nest route or its caller contract. For request processing, follow the API guard, interceptor and pipe order described there.
 
 ## Boundaries validation does not cover
 

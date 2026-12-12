@@ -22,8 +22,8 @@ Direction the Owner has set that is outside the scope of the current initiative.
 
 ## AW-F6: Split test-quality-strategy into references
 
-- Status: Recorded 2026-11-14 (AW-U14 AC13); not started. `.claude/skills/test-quality-strategy/SKILL.md` had 204 lines on the final tree of AW-U14, above the signal of about 200 lines in `skill-authoring` (Shape).
-- Direction: move its situational sections (for example the test stack, API tests and the e2e rows) into references, each linked with a read condition, before the next change that adds content to that skill.
+- Status: Fixed locally, awaiting delivery.
+- Direction: the test strategy links separate test stack, API, browser, server action and component references with read conditions. Close with the delivery PR.
 - Target program: agent-workflow
 
 ## Closed

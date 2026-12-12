@@ -203,7 +203,7 @@ The rows select behavior-specific coverage and commands; Verification stages det
 
 - [ ] applicable guarantees map to assertions, layers, files and prerequisites; distinct boundaries covered without duplicate matrices
 - [ ] focused/checkpoint evidence is separate from final regression; reused results remain valid, and repeats name their risk and reset/no-reset evidence
-- [ ] allowed and denied paths covered; hidden rows proven to exist before an empty result
+- [ ] applicable allowed and denied paths covered; hidden rows proven to exist before an empty result
 - [ ] names state actor, condition and outcome; matrix IDs and known-bug IDs follow the naming rule
 - [ ] safe target (test stack, not dev), owned data, failure cleanup and the unclean/audit outcome verified; detection limits stated
 - [ ] residual manual checks have reasons; Owner acceptance and approved feature minima retained

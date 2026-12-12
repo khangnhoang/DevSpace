@@ -61,7 +61,7 @@ No single standard defines a beautiful screen, but most of what reads as dated o
 - **Interaction feedback:** hover, focus, pressed and pending are visible, and changes transition instead of jumping (Motion).
 - **Consistency:** the same kind of button, card or badge looks the same across the screen and its sibling screens.
 
-**Visual review.** After building, open the screen in the browser at about 375px, tablet and desktop (setup and sign-in: [manual-ui-validation](../frontend-workflow/references/manual-ui-validation.md#setup)), take screenshots and check them against these lenses and the plan. Fix the worst problems and look again, for at most three rounds; report what remains. A screen that could not be opened is reported as not inspected.
+**Visual review.** By default, inspect the screen at about 375px, tablet width and desktop width. Only for a low-risk local copy edit with no layout, shared component, wrapping or accessibility risk may you check just the affected screen at the width most likely to expose a problem. Keep explicit Owner and plan checks. If uncertain or a problem appears, check all three widths. Open the screen in the browser (setup and sign-in: [manual-ui-validation](../frontend-workflow/references/manual-ui-validation.md#setup)), take screenshots and check them against these lenses and the plan. Fix the worst problems and look again, for at most three rounds; report what remains. A screen that could not be opened is reported as not inspected.
 
 ## Hierarchy, dialogs and feedback
 
@@ -79,7 +79,7 @@ Design more than the happy path: loading, empty, error, success, pending, disabl
 
 ## Responsive and accessibility
 
-Check about 375px, tablet and desktop; long content; table overflow; dialog width; wrapping buttons; tap targets. Note that `MobileBlocker` exists: find out where it applies before assuming mobile support. Accessibility floor (WCAG 2.2 AA): semantic controls (a `button`, not a clickable `div`), labels and dialog titles, visible focus, names on icon buttons, text contrast 4.5:1 (3:1 for large text), non-text contrast 3:1 (focus indicators, control boundaries, meaningful icons), pointer targets at least 24 x 24px or spaced equivalently, content usable at 200% zoom and 320px width without two-dimensional scrolling (tables excepted), focus never fully hidden behind sticky or overlay content, color never the only signal, errors that name the field and the fix, keyboard order that follows the task, reduced-motion respected. Compute contrast from real values and inspect rendered geometry; report any threshold you did not check as not verified.
+At the widths selected under Visual review, check long content; table overflow; dialog width; wrapping buttons; tap targets. Note that `MobileBlocker` exists: find out where it applies before assuming mobile support. Accessibility floor (WCAG 2.2 AA): semantic controls (a `button`, not a clickable `div`), labels and dialog titles, visible focus, names on icon buttons, text contrast 4.5:1 (3:1 for large text), non-text contrast 3:1 (focus indicators, control boundaries, meaningful icons), pointer targets at least 24 x 24px or spaced equivalently, content usable at 200% zoom and 320px width without two-dimensional scrolling (tables excepted), focus never fully hidden behind sticky or overlay content, color never the only signal, errors that name the field and the fix, keyboard order that follows the task, reduced-motion respected. Compute contrast from real values and inspect rendered geometry; report any threshold you did not check as not verified.
 
 ## Copy
 
@@ -106,7 +106,7 @@ Prefer existing components and usage-site customization. Do not invent paths or 
 ## Final check
 
 - [ ] screen type, latitude and direction are right; substantial work has grounding, a plan and a critique; a new page or redesign offers a bold concept beside the one that extends the current look
-- [ ] Visual quality lenses checked in the browser at three widths, or the screen reported as not inspected; an upgrade starts with an audit the Owner picks from
+- [ ] Visual quality lenses checked in the browser at the widths required by Visual review, or the screen reported as not inspected; an upgrade starts with an audit the Owner picks from
 - [ ] primary, secondary and destructive actions are clear; destructive flows confirm in `ConfirmDialog` with context
 - [ ] states, long and missing data, mobile and overflow are handled
 - [ ] semantic controls, focus and contrast checked or marked not verified

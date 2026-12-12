@@ -1,15 +1,15 @@
 ---
 name: git-pr-workflow
-description: "Git and GitHub workflow for DevSpace: what git action is allowed, branch start from latest main, staging only related files, English Conventional Commits, correction history, push, PR creation and update, watching checks, CI fixing and merge. Use before any git, gh or PR action, including before every commit, even a local checkpoint commit an implementor makes under a handoff, and when reporting a completed checkpoint."
+description: "Git and GitHub workflow for DevSpace: what git action is allowed, branch start from latest main, staging only related files, English Conventional Commits, correction history, push, PR creation and update, watching checks, CI fixing and merge. Use before Git writes, remote Git operations, gh or PR actions, including before every commit, even a local checkpoint commit an implementor makes under a handoff, and when reporting a completed checkpoint."
 ---
 
 # Git and PR workflow
 
 ## Use when / do not use when
 
-Use before any `git` or `gh` action, when a change is finished and its files need formatting before the self-review, when a task is complete and needs a commit message and report, when the tree is dirty or the branch is unclear, and for PR, CI and merge requests.
+Use before any Git write, remote Git operation or `gh` action, when a change is finished and its files need formatting before the self-review, when a task is complete and needs a commit message and report, when handling a dirty tree or resolving branch uncertainty, and for PR, CI and merge requests.
 
-Do not use it to justify committing unfinished, conflicting, unrelated or knowingly broken work. Planning, review and domain rules belong to `planning`, `code-review` and the domain skills.
+Local read-only inspection alone (for example `git status`, `git log` or `git diff`) does not trigger this skill. Other triggers still apply. Do not use it to justify committing unfinished, conflicting, unrelated or knowingly broken work. Planning, review and domain rules belong to `planning`, `code-review` and the domain skills.
 
 ## The rule: no git action beyond what was granted
 

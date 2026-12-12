@@ -1,17 +1,17 @@
 ---
 name: supabase-migration
-description: "Workflow for DevSpace Supabase/PostgreSQL changes: migrations and rollbacks, RLS, grants, views, RPC, triggers, Storage policies, rollout order, hosted-database safety and verification on the local Supabase stack. Use before writing, reviewing or relying on database behavior, and before any hosted database step."
+description: "Workflow for DevSpace Supabase/PostgreSQL changes: migrations and rollbacks, RLS, grants, views, RPC, triggers, Storage policies, rollout order, hosted-database safety and verification on the local Supabase stack. Use when changing or evaluating database behavior, and before any hosted database step."
 ---
 
 # Supabase migration
 
 ## Use when / do not use when
 
-Use when a task touches tables, columns, constraints, indexes, migrations or rollbacks, RLS policies, grants, views, RPC functions, triggers, SQL helpers, Storage policies, or code that relies on database behavior.
+Use when changing or evaluating the behavior of tables, columns, constraints, indexes, migrations or rollbacks, RLS policies, grants, views, RPC functions, triggers, SQL helpers or Storage policies, and before any hosted database step. Include application changes whose correctness depends on verifying database behavior such as atomicity or effective access.
 
-Do not use for UI work with no database dependency. For server action contracts use `server-actions`; for ordering and PR split use `planning`.
+Consuming an unchanged data contract alone does not trigger this skill. For server action contracts use `server-actions`; for ordering and PR split use `planning`.
 
-Database behavior is changed by a migration file, never by dashboard SQL left as the final state. Which Codex reviews apply to the plan, the diff and the migration before it is applied is owned by `AGENTS.md` sections 2 and 3.
+Database behavior is changed by a migration file, never by dashboard SQL left as the final state. `AGENTS.md` sections 2 and 3 define Codex review requirements for plans, diffs, migration application and automated test replay.
 
 ## Hard rules
 
@@ -69,7 +69,7 @@ Never `--include-all`, `--include-seed` (the seed holds invented users with know
 
 1. **Inspect first:** existing migrations, the snapshot of policies, grants, helpers (`is_admin()` and similar), triggers, RPCs, call sites in `app/action/*` and pages, and the plan's acceptance. Search for an existing helper or pattern before writing a new one. An index needs a concrete query pattern; check existing indexes for duplicates or overlap first. Surface conflicts before writing SQL.
 2. **Write** the smallest migration for the approved behavior. Create the file with `npx supabase migration new <name>` (it creates an empty migration under the right timestamp; implementors may run it, `AGENTS.md` section 4) and the rollback by hand as `supabase/rollbacks/<same name>.down.sql`. Write it in an existing-data-safe order (nullable or default, backfill, validate, then `NOT NULL` / `UNIQUE` / `CHECK`). Add a short English comment only for non-obvious order, RLS reasoning, atomicity, `security definer` or rollback. Write the `.down.sql` so it restores the exact earlier state.
-3. **Verification plan** with who runs each check: the RLS tests the change adds or updates in `__tests__/rls` (run locally with `npm test`, which resets the test stack when the migrations changed), Main preflight (current policies and grants match the snapshot; data satisfies the new constraints), postflight (REST calls as anon and as a user, simulated-role SQL `set local role` / `request.jwt.claims`, `EXPLAIN` for new policies), and the Owner's manual pass. For each RLS change state what `USING` and `WITH CHECK` allow, test an allowed and a denied actor, and cover owner, enrolled, other-user and admin.
+3. **Verification plan** with who runs each check: the RLS tests the change adds or updates in `__tests__/rls` (run locally with `npm test`, which resets the test stack when the migrations changed), Main preflight (current policies and grants match the snapshot; data satisfies the new constraints), postflight (REST calls as anon and as a user, simulated-role SQL `set local role` / `request.jwt.claims`, `EXPLAIN` for new policies), and the Owner's manual pass. For each RLS change, state the applicable predicates and follow [RLS test design](../test-quality-strategy/references/rls-test-design.md#adding-a-test-for-a-policy-or-grant-change) for command and actor coverage.
 4. **Report** exact changes, files, checks that ran, checks pending (marked pending, never as passed), the rollout order, and "needs Codex and Main to apply".
 
 Read the references when they match:

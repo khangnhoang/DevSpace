@@ -16,11 +16,11 @@ Parallel only when prerequisites are met, contracts are stable, file and state o
 
 ## Brief for the implementor session
 
-The plan file is the source of truth and wins over the brief on any conflict; it does not win over shared authority (`AGENTS.md`, `docs/agent-loops.md`). The brief names it and adds only what the plan lacks. Do not restate the plan's scope or acceptance in new words.
+The approved plan (`docs/agent-loops.md`, Sizing) is the source of truth and wins over the brief on any conflict; it does not win over shared authority (`AGENTS.md`, `docs/agent-loops.md`). For a file, cite its path and revision. For a medium backlog task planned in chat, include the exact approved text with a stable revision label and the approval reference. In both cases add only missing handoff details. Do not restate the plan's scope or acceptance in new words.
 
 Include:
 
-- the plan path and revision, and the checkpoints to implement (hand over all of them in one dispatch; split only when a later checkpoint needs an Owner decision based on an earlier result);
+- the approved revision and the work to implement (hand over all authorized checkpoints in one dispatch; split only when a later checkpoint needs an Owner decision based on an earlier result);
 - the authority the Owner granted (for example local commits per checkpoint, as English Conventional Commits); the standing limits, no push, PR or merge, no Supabase MCP and no `.env*`, are owned by `AGENTS.md` section 4;
 - the sources to read first, including every skill whose Use when covers the work the brief hands over (`docs/agent-loops.md`, Sizing);
 - a hosted database metadata snapshot when the work touches the database (the implementor cannot reach hosted: `AGENTS.md` section 4);

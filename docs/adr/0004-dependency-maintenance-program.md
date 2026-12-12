@@ -15,6 +15,6 @@ Infrastructure U7 (PR 29) wrote the dependency policy as the `dependency-updates
 ## Consequences
 
 - Dependency check results and dependency findings are recorded in this program's `problems.md` and `future-features.md`, not in `docs/backlog/`.
-- A package that another program adds (Zod, React Hook Form and shadcn in `app-foundation`) is added by that program's unit with its row in the skill (infrastructure U7 D1); its later updates belong here.
+- Amendment (2026-12-12, Owner): the program adding a dependency records a skill row only for a package-specific rule. This replaces infrastructure U7 D1's unconditional row requirement. Dependency checks still cover every direct dependency in the root and workspace manifests. Later updates belong to `dependency-maintenance`.
 - Parts the techstack migration replaces (the Supabase auth helpers) are still not modernized (ADR 0001); replacing packages as part of the migration belongs to that program.
 - Program-boundary checks stay where `program-docs` puts them: opening and closing a delivery program include the dependency check, now recorded here.

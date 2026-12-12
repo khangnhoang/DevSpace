@@ -17,7 +17,7 @@ Size work after routing and again after discovery, before implementing. At the s
 
 1. one clear outcome that needs no new Owner decision;
 2. a few commits and no checkpoints (a code commit and a test commit are still fine);
-3. no schema, RLS, grant, auth, payment or admin-permission change;
+3. neither large nor high-risk under `AGENTS.md` section 2, with no change to RLS or grants and no applicable program requirement for a plan;
 4. verifiable at once by commands (`tsc`, lint, `docs:check`, `npm test`, `npm run test:e2e`) or one browser pass.
 
 If any condition fails, use the planned flow. Steps: size, implement, verify, self-review with a `Tự review` block, report. Git only as granted. Close the entry by the `program-docs` rule.
@@ -28,7 +28,7 @@ If any condition fails, use the planned flow. Steps: size, implement, verify, se
 - outside any program, when no program owns the capability (a backlog entry): no file. Main writes a short plan in chat, the Owner approves it, and it becomes the implementor brief. The PR and the entry's `Done` line are the record;
 - a single-unit program that gains a second unit is reshaped first, by the `program-docs` migration procedure.
 
-**Large or high-risk work.** A plan file, the Codex gate on the plan and on the implementation (`AGENTS.md` section 3), and an Owner decision for anything the plan cannot settle.
+**Large or high-risk work.** Write a plan file and apply the plan and implementation gates under `AGENTS.md` sections 2 and 3. An exemption applies only to its named stage. Ask the Owner about anything the plan cannot settle.
 
 ## Execution boundaries
 

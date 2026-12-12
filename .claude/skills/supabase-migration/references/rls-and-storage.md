@@ -8,7 +8,7 @@ Read this when changing or reviewing a policy, a permission helper, a grant, a b
 - For each [policy command](https://www.postgresql.org/docs/17/sql-createpolicy.html), use only `USING` for `SELECT` and `DELETE` (existing rows), only `WITH CHECK` for `INSERT` (new rows), and write both explicitly for `UPDATE` and `ALL`. For `UPDATE` and `ALL`, omitting `WITH CHECK` reuses `USING` for the new row, so an UPDATE policy with `USING (auth.uid() = user_id or admin)` and no `with_check` stops a regular user from handing the row to someone else, but still lets them change other columns (for example a comment could move to another `lesson_id`) and lets an admin change `user_id`. Add an immutability trigger for columns that must never change.
 - An INSERT policy that checks only a related fact (enrollment) without `user_id = auth.uid()` lets a user write as someone else.
 - Permissive policies on the same command are OR-ed. Replacing a policy means dropping the old one by exact name.
-- Test an allowed and a denied actor for each command. Consider anon, a learner who has not enrolled, an enrolled learner, the owner of the row, another user and admin.
+- Map each command to the affected actors under [RLS test design](../../test-quality-strategy/references/rls-test-design.md#adding-a-test-for-a-policy-or-grant-change).
 - Do not make a policy broader than the contract. Public data exposed through a view or column grant must be named and justified.
 
 ## Grants
@@ -24,4 +24,4 @@ Read this when changing or reviewing a policy, a permission helper, a grant, a b
 
 ## Verification details
 
-For each RLS or grant change: allowed role, denied role, allowed and denied path per command including the applicable predicates, ownership and admin cases, and private or removed rows where relevant. Write them as RLS tests in `__tests__/rls` (`test-quality-strategy`) and run `npm test` on the test stack before any hosted step. Main's hosted postflight stays: simulated-role SQL or REST calls on the hosted database after approval, `pending` until then.
+For each RLS or grant change: cover the command and actor matrix above, applicable predicates, ownership and admin cases, and private or removed rows where relevant. Write them as RLS tests in `__tests__/rls` (`test-quality-strategy`) and run `npm test` on the test stack before any hosted step. Main's hosted postflight stays: simulated-role SQL or REST calls on the hosted database after approval, `pending` until then.

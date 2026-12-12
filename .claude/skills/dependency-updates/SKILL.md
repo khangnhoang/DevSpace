@@ -15,7 +15,7 @@ Whether an install, update or removal is allowed at all is owned by `AGENTS.md` 
 
 ## Workflow
 
-1. Classify the change: add, remove, or update as patch, minor, major or security fix. Read the matching row of the table below for every package the change touches.
+1. Classify the change: add, remove, or update as patch, minor, major or security fix. Read any matching row of the table below for every package the change touches.
 2. When the change gets a plan (a major, or an initiative of `dependency-maintenance`), run the trial install below during discovery, before the plan goes to the Owner.
 3. Follow the procedure for that type. Type fallout of an updated package follows Type-only edits below.
 4. Run the Dependency row of [test-quality-strategy](../test-quality-strategy/SKILL.md#which-command-for-which-change) after the last edit, and report the commands and counts as that skill says. A failed check is not waved through as "unrelated to the update".
@@ -29,7 +29,7 @@ Changelogs do not show what newer type definitions break in this repo; found onl
 2. Install the plan's target versions there, as the implementation will.
 3. Run `npx tsc --noEmit`, `npm run lint` and `npm run build` there. The copy has no env file and none is copied into it: give `npm run build` the placeholder `env` of the CI `build` job (`.github/workflows/ci.yml`).
 4. Record each failure in the plan's repository facts with the package, file, error and baseline commit, and classify it: a type-only edit (below), or a change the plan must specify or a package it must leave out.
-5. Remove the copy with `rm -rf <dir>` in Git Bash, then `git worktree prune`, and check `git worktree list`. On Windows `git worktree remove` stops with "Filename too long" inside `node_modules` and leaves the folder behind.
+5. Verify the absolute path and detached worktree identity against `git worktree list --porcelain`. Inspect its changes and stop if anything is not owned by this trial. Remove only the disposable trial with `git worktree remove <dir>` (use `--force` only for verified trial changes when removal is authorized, never to override a lock). If Windows reports a path-length error, recheck the exact target and remaining contents before any separately authorized cleanup. Report unresolved cleanup and verify `git worktree list`.
 
 The trial changes no file of the checkout and nothing of it is committed. It is an install, so it runs only once the Owner has asked for the update (see the opening of this skill). Fallout the trial did not show still follows Type-only edits or stops the work.
 
@@ -64,24 +64,24 @@ A major is its own task. Size it by [docs/agent-loops.md](../../../docs/agent-lo
 
 ### Add a package
 
-Check necessity, existing alternatives, maintenance, security status, license and runtime versus dev placement (`code-review`, Dependency). Install an exact or ranged version as the neighbouring entries do. Every added package adds its own row to the table in the same PR: where its version is set and its rule, or "no rule beyond the procedures above" when it has no special case.
+Check necessity, existing alternatives, maintenance, security status, license and runtime versus dev placement (`code-review`, Dependency). Install an exact or ranged version as the neighbouring entries do. Add a row in the same PR only when the package needs a specific rule beyond the standard procedures.
 
 ### Remove a package
 
-Search the repo for every import and config reference, remove it with the package manager so the lockfile follows, and run the checks. Remove its row from the table.
+Search the repo for every import and config reference, remove it with the package manager so the lockfile follows, and run the checks. Update or remove its row if present.
 
 ## Dependency check
 
 A manual review at fixed points: Main runs it when a delivery program opens or closes and whenever the Owner asks (`program-docs`, Lifecycle, index and ADRs). No bot and no scheduled job runs it.
 
 1. Run `npm outdated`, `npm audit` and `npm audit --omit=dev`.
-2. Review every row of the table below, the exact pins included (Supabase CLI, `@playwright/test`, the `monaco-editor` version, the Node major), against the latest release and advisories.
+2. Review every direct dependency in the root and workspace manifests and every special case below, the exact pins included (Supabase CLI, `@playwright/test`, the `monaco-editor` version, the Node major), against the latest release and advisories.
 3. Change no file except records. A patch update becomes one small task. Each minor, major or security update not yet tracked becomes or updates an entry of the `dependency-maintenance` program (one entry per package; `problems.md` for a security finding, `future-features.md` otherwise), in the shape `program-docs` gives, or is named in the section 2 facts of an initiative plan of that program that will update it.
 4. Install nothing: an update starts only on the Owner's request (`AGENTS.md` section 4).
 
 ## Dependency rows
 
-A package that was already in `package.json` before this skill and has no special case has no row and follows the procedures above; a package added later always has one. A row lists only where the version is set and what an update must prove.
+The manifests are the inventory. A row lists where the version is set and what extra requirements apply. Packages without a row follow the standard procedures.
 
 | Dependency | Where it is set | Rule |
 | --- | --- | --- |
@@ -93,8 +93,6 @@ A package that was already in `package.json` before this skill and has no specia
 | Monaco (`monaco-editor`) | direct dependency in `package.json`; `scripts/monaco/copy-vs.mjs` copies `node_modules/monaco-editor/min/vs` to `public/monaco/vs` (git-ignored) from `postinstall`, and `loader.config` in `app/(main)/try_it/page.tsx` points `@monaco-editor/react` at `/monaco/vs` | The lockfile version is the version that runs, so `npm audit` sees it. `npm install <pkg>` with a package argument does not run `postinstall` (npm 11): run `npm run monaco:copy` after one, then check `diff -r node_modules/monaco-editor/min/vs public/monaco/vs`. CI (`npm ci`) and Vercel (`npm install`) regenerate the copy. A `monaco-editor` or `@monaco-editor/*` update is reviewed against the Monaco advisories like a dependency update and proved by the `/try_it` e2e rows (editor and language worker served from `/monaco/vs/`). Monaco vendors DOMPurify inside its own code and never imports the `dompurify` package, so a `dompurify` `overrides` entry would change only an unused package and hide the finding: add none. |
 | `postcss-selector-parser` | `overrides` in `package.json`, scoped to `@tailwindcss/typography` | `@tailwindcss/typography` pins an exact version below the security fix 6.1.5. Remove the entry once `@tailwindcss/typography` no longer pins a version below 6.1.5. A change of it, or of `@tailwindcss/typography` or Tailwind, is proved by comparing the CSS files of two clean builds (`.next` removed first), as the override was. |
 | `radix-ui` | `package.json`; imported by `components/ui/*` | The one package behind the shadcn primitives. Keep `npm run build` and the confirm-dialog E2E checks besides the Dependency row. Allocate portal, Escape, focus return and pending-state checks through [test-quality-strategy](../test-quality-strategy/SKILL.md#select-checks-from-the-contract): reuse or extend the existing dialog rows and justify residual visual/exploratory checks; preserve approved acceptance. |
-| `class-variance-authority` | `package.json`; imported by `components/ui/button.tsx` | No rule beyond the procedures above. |
-| Motion for React (`motion`) | Root `package.json`, frontend runtime dependency | No rule beyond the procedures above. |
 | `zod` | `package.json` (a dependency: the schemas in `lib/schemas/` run in server actions); also a transitive dependency of `eslint-plugin-react-hooks`, so the lockfile holds one copy | The schemas are the contract of the server actions: an update runs `npm run test:unit` (`action-schemas.test.ts`, `action-parse.test.ts`) and `npm run test:e2e`, and a minor is read for changed messages, `z.url`, `z.email` and `z.uuid` rules, which the schemas rely on. A Zod major is its own task and moves the client forms with it. The API takes no direct dependency on `zod`: the schemas of `lib/schemas/` are compiled into its build (`dist/lib/schemas`) and resolve `zod` from the root, so an update also runs `npm run build:api` and `npm test` (`api` project). |
 | `react-hook-form` | `package.json` (a dependency: the learner forms import it) | An update runs `npm run test:unit` (`learner-form-schemas.test.ts`), `npm run test:e2e` (`learner-forms.spec.ts`) and `npm run lint`: a minor is read for changes to `handleSubmit`, `register`, `useWatch` and the type parameters of `useForm`, and the React Compiler lint rule `react-hooks/refs`, which rejects `handleSubmit(fn)` in render when `fn` reads a ref. |
 | `@hookform/resolvers` | `package.json` (a dependency); the code imports only `@hookform/resolvers/zod` | Its peer `zod` (`^3.25.0 \|\| ^4.0.0`) must match the installed `zod` and its peer `react-hook-form` the installed one. Its optional peer `ajv@^8` is not installed: adding the package left older `ajv` and `json-schema-traverse` copies under `eslint` and `@eslint/eslintrc` in the lockfile (dev only), which is expected. An update runs the rows of `react-hook-form`. |
@@ -117,10 +115,10 @@ A package that was already in `package.json` before this skill and has no specia
 
 ## Checklist
 
-- [ ] the change is classified and its procedure followed; each touched package's row was read
+- [ ] the change is classified and its procedure followed; all applicable special cases were read
 - [ ] a plan for the change, when it has one, was written from a trial install, and the copy was removed
 - [ ] every type fallout edit stays type-only and is listed in the report with its error
 - [ ] the Dependency row of `test-quality-strategy` ran after the last edit, with counts reported
 - [ ] the diff includes the affected root or workspace manifests and lockfile changes, with no unrelated edits
-- [ ] every added package added its row, a removed one lost its row
+- [ ] the table reflects any special cases added or removed
 - [ ] a dependency check changed only records and installed nothing

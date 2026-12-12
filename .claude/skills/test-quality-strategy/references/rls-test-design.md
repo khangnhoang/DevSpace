@@ -30,7 +30,7 @@ Read this when you write or review an rls test, change the seed for one, or debu
 
 ## Adding a test for a policy or grant change
 
-1. Name the actor, the command (select, insert, update, delete) and the USING and WITH CHECK predicate you expect.
-2. Add one allowed test and one denied test per changed command, including owner, enrolled, other-user, anon and admin where they differ.
+1. Name the actor, the command (select, insert, update, delete) and the applicable policy predicates or grants.
+2. Test allowed and denied paths for each changed command wherever those paths exist. Distinguish anon, unenrolled and enrolled learners, owner, other user and admin where their access differs. If all affected actors are denied, explain why no positive case exists for that command and verify each distinct denial. Check any retained access separately.
 3. Choose stable invented seed data or temporary owned fixtures under Test data, then run the affected tests through `npm test` under [Verification stages](../SKILL.md#verification-stages). The command resets the test stack when the migrations or seed changed; select any repeated run under [Repeatability checks](../SKILL.md#repeatability-checks), not automatically because an rls test changed.
 4. Check the test fails when the policy is broken, for example by loosening it in the migration under test and restoring it afterwards; the changed migration hash makes the next `npm test` reset the test stack, so no manual SQL on a stack is needed.

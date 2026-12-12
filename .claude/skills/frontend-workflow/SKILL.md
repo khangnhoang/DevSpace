@@ -9,14 +9,14 @@ description: "Engineering workflow for non-trivial DevSpace frontend tasks: read
 
 Use for non-trivial frontend work: pages, components, forms, dialogs, tables, learning and admin flows, client/server boundaries, async behavior, server action or Supabase integration, and manual validation.
 
-Do not use for docs only, database-only work, generated files, or a trivial text or class-name change. Visual direction belongs to `frontend-design`. A frontend task must not silently grow into server action, RLS or migration changes: use `server-actions` and `supabase-migration` and stop for a plan if the task needs them.
+Do not use for docs only, database-only work, generated files, or a trivial text or class-name change. Visual direction belongs to `frontend-design`. A frontend task must not silently grow into server action, RLS or migration changes: use `server-actions` and `supabase-migration` and recheck scope and sizing before proceeding.
 
 Select automated assertions and justify residual manual scenarios through [test-quality-strategy](../test-quality-strategy/SKILL.md#select-checks-from-the-contract). Existing Playwright rows protect only what they assert; missing coverage calls for a scoped test extension or concrete blocker, not automatic manual fallback. Preserve approved acceptance minima and say plainly what was not run.
 
 ## Core rules
 
 - Read before writing: the business flow, not only the visible controls. Inspect the repository before proposing paths, components or data shapes. Do not invent behavior, APIs, fields, enums, permissions or status transitions; report a missing contract.
-- Do not implement non-trivial work without an approved plan (`planning`). Recheck the plan against the repo and stop on conflict.
+- Follow `docs/agent-loops.md` (Sizing) for the plan requirement. When a plan is required, verify approval and check it against the repo before implementation. Stop on conflict.
 - Prefer existing components, helpers and conventions; surgical changes. Shared components: `frontend-design` (Classify the screen first). For a package change within the authorized task, follow [dependency-updates](../dependency-updates/SKILL.md).
 - Route-private files: a file used by one route sits beside it, in that route's `_components/` (UI) or `_lib/` (logic, helpers and types for the route), and `page.tsx` is the entry that composes them. A module in `_lib/` that a unit test imports has no Supabase client, React or Next import, so the test needs no network or DOM (the auth flows in `app/(main)/login/` show it). Anything used by several routes stays in `app/components/` or `lib/`. A route that already has flat files (`profile`) keeps them until a task touches it; do not move a route for this alone.
 - Do not fake production success. Typed mock data is allowed only behind an explicit boundary and must never reach a production path. It is deterministic, clearly named, easy to replace and covers the state variants (complete, empty, error, long, null, status). Do not scatter mocks through production components, and never use local storage as a hidden backend; when a mutation is missing use a typed callback, a disabled action or ask whether backend scope should be added.

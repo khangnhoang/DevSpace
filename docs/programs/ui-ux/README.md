@@ -14,13 +14,14 @@ One line each: number, date, decision. The decisions of each initiative stay in 
 1. (2026-11-03) `ui-ux` is an evergreen program with code `UX` that owns the visual quality and experience of existing screens (ADR 0006).
 2. (2026-11-03) Backlog BL-F10, the profile page upgrade with eight audit findings, moves here as UX-F1 and is the first initiative.
 3. (2026-11-03) The program opens in a docs-only PR; each initiative is its own PR.
+4. (2026-12-12) Low-risk local copy edits may use the narrow visual check in `frontend-design` (Visual review). Explicit QA requirements still apply.
 
 ## 3. Invariants
 
 Each initiative keeps these; the rule itself lives with its owner.
 
 - An upgrade starts with an audit whose findings the Owner picks from (`frontend-design`, Upgrade an existing screen) — prevents changes the Owner did not choose.
-- Every changed screen gets the Visual review at about 375px, tablet and desktop before it is reported done (`frontend-design`, Visual quality) — prevents a fix that only looks right at the width it was built at.
+- Review each changed screen at the widths required by `frontend-design` (Visual review) before reporting it done — prevents a fix that only looks right at the width it was built at.
 - No data, server action or RLS change inside an initiative unless its plan names it and its owner's skill is followed — prevents a backend change reviewed as styling.
 - Shared components change only under `frontend-design` (Classify the screen first) — prevents one screen's fix breaking another.
 

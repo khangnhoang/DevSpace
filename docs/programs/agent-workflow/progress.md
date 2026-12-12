@@ -145,4 +145,5 @@ One line each, newest last. No review rounds or command logs.
 - 2026-12-12 Instruction audit round 1 corrected database, payment, form, API validation and GitHub delivery guidance against the implementation and tool contracts (`53520cc`).
 - 2026-12-12 Instruction audit round 2 aligned task sizing, chat briefs, CLI retries, local QA, migration review and skill triggers with the Owner's decisions on visual checks and dependency coverage (`906db07`).
 - 2026-12-12 Instruction audit round 3 moved situational procedures into linked skill references, including the AW-F6 test strategy split, and removed duplicate Git summaries (`faf5f4f`).
-- 2026-12-12 Instruction audit round 4 introduced direct Small and Medium work, risk-based local verification and concise reporting while retaining mandatory self-review, independent gates and separate permissions (this commit).
+- 2026-12-12 Instruction audit round 4 introduced direct Small and Medium work, risk-based local verification and concise reporting while retaining mandatory self-review, independent gates and separate permissions (`d00d04b`).
+- 2026-12-12 Instruction audit round 6 addressed the static audit, scenario walkthroughs and independent review across direct work, Git delivery, database verification, frontend contracts and dependency maintenance (this commit).

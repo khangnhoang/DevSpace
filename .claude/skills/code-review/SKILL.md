@@ -40,7 +40,7 @@ Plan review: fidelity to the Owner's request and scope; current repo reality; de
 
 ## Self-review
 
-The author's method, for a plan after writing it, for each checkpoint, and over the whole diff at the end. `docs/agent-loops.md` owns when and how often; the block format is there too.
+The author's method, for a plan after writing it, for each checkpoint, and over the whole diff at the end. `docs/agent-loops.md` owns timing and reporting.
 
 1. **Anchor.** Go back to the request, the plan, scope and exclusions, and open the actual files or diff. Not memory, intent or your own summary. Resolve doubts about which candidate is current before judging it.
 2. **Falsify.** List the plausible ways it is wrong: missing requirement, unsupported assumption, wrong owner, unhandled state, scope leakage, stale evidence, a claim stronger than its proof. Test each against the real candidate, with deterministic tools where a machine can decide. Before finishing, check the most plausible reason a reviewer would reject it. Do not invent a defect to complete the step.

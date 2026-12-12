@@ -16,5 +16,5 @@ Infrastructure U7 (PR 29) wrote the dependency policy as the `dependency-updates
 
 - Dependency check results and dependency findings are recorded in this program's `problems.md` and `future-features.md`, not in `docs/backlog/`.
 - Amendment (2026-12-12, Owner): the program adding a dependency records a skill row only for a package-specific rule. This replaces infrastructure U7 D1's unconditional row requirement. Dependency checks still cover every direct dependency in the root and workspace manifests. Later updates belong to `dependency-maintenance`.
-- Parts the techstack migration replaces (the Supabase auth helpers) are still not modernized (ADR 0001); replacing packages as part of the migration belongs to that program.
+- Replacing packages during the migration belongs to that program (ADR 0001). The [ADR 0008 amendment](0008-backend-architecture-and-hosting.md) retained Supabase Auth, so its helpers now follow normal dependency maintenance and auth-path review.
 - Program-boundary checks stay where `program-docs` puts them: opening and closing a delivery program include the dependency check, now recorded here.

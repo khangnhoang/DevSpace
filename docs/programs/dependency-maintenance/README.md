@@ -5,7 +5,7 @@ Progress: [progress.md](progress.md). Problems: [problems.md](problems.md). Futu
 ## 1. Capability and boundary
 
 - Capability: DevSpace's npm dependencies, the Node version (production, CI, `@types/node`), the exact pins (Supabase CLI, `@playwright/test`) and the Monaco version copied from the npm package stay current and free of known high or critical findings on a production path. The program records each dependency check and runs the update initiatives it calls for.
-- Boundary: the update procedure and the dependency rows live in the `dependency-updates` skill, whose content this program maintains; adding a new package for a feature belongs to the program that needs it (`app-foundation` adds Zod, React Hook Form and shadcn with their rows); replacing packages during the techstack migration belongs to that program; the Supabase auth helpers wait for it (ADR 0001); CI jobs other than a Node version change belong to their owning program.
+- Boundary: the update procedure and the dependency rows live in the `dependency-updates` skill, whose content this program maintains; adding a new package for a feature belongs to the program that needs it (`app-foundation` adds Zod, React Hook Form and shadcn with their rows); replacing packages during the techstack migration belongs to that program; maintenance of the retained Supabase auth helpers belongs here ([migration decision 9](../techstack-migration/plan.md)); CI jobs other than a Node version change belong to their owning program.
 
 ## 2. Owner decisions
 
@@ -40,5 +40,5 @@ At most one initiative has an open plan at a time. A closed initiative keeps its
 
 1. A dependency check (`dependency-updates`, Dependency check) or the Owner names the work; the result is an entry in `problems.md` or `future-features.md` of this program.
 2. Main confirms no initiative of this program has an open plan (ADR 0002) and sizes the work (`docs/agent-loops.md`, Sizing). Only a single patch or minor of one package eligible for direct flow and outside decision 3 may proceed without an initiative. Record direct work as a milestone in `progress.md` without an initiative plan or row.
-3. Otherwise Main writes the detail plan at `implementation-plans/dm-u<n>-<slug>/plan.md` with the next `DM-U<n>` under the allocation rule in `program-docs`, adds its row above, and self-reviews it; decision 3 and `.claude/rules.md` sections 2 and 3 decide the Codex gate.
+3. Otherwise Main writes the detail plan at `implementation-plans/dm-u<n>-<slug>/plan.md` with the next `DM-U<n>` under the allocation rule in `program-docs`, adds its row above, and self-reviews it; decision 3 and `AGENTS.md` sections 2 and 3 decide the Codex gate.
 4. The Owner approves the plan; State in `progress.md` then names the initiative and its revision.

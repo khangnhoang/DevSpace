@@ -11,24 +11,21 @@ When an agent plans, checkpoints, reviews, watches CI and stops. `AGENTS.md` own
 
 ## Sizing
 
-Size work after routing and again after discovery, before implementing. At the size after discovery, list the work: each action it takes (plan, edit, review, commit, PR, migration, Codex), each file it changes and each file or diff it reviews, and read every skill whose Use when covers one of them (`AGENTS.md` rule 6); a read-only review counts. Re-match when the work gains an action or a file. Measure outcome, risk, permissions, dependencies and verification, not file count. Re-sizing during work may deepen the process or stop it; it never grants a permission.
+First identify the requested action and make a provisional size estimate. Read-only questions, analysis and reviews stay read-only. Inspect the owning code, callers, constraints and program decisions, then settle the size **before writing a plan or implementing**. Match the actions and files involved (including reviews) to the applicable skills and read them in full under `AGENTS.md` rule 6. Recheck scope, size and skills when new evidence, actions or files appear.
 
-**Small task.** Main implements directly only when the Owner named a specific item (for example "handle the entry <ID>") and all four conditions hold:
+Judge the outcome, technical complexity, affected callers and data, dependencies, verification and cost of recovery. File count, line count, program membership and asking a question do not decide size.
 
-1. one clear outcome that needs no new Owner decision;
-2. a few commits and no checkpoints (a code commit and a test commit are still fine);
-3. neither large nor high-risk under `AGENTS.md` section 2, with no change to RLS or grants and no applicable program requirement for a plan;
-4. verifiable at once by commands (`tsc`, lint, `docs:check`, `npm test`, `npm run test:e2e`) or one browser pass.
+| Size | Decision | Execution |
+| --- | --- | --- |
+| Small | Localized, low-risk change with an evident solution, straightforward verification and easy recovery. | Direct. Main implements and checks the requested outcome. |
+| Medium | One bounded, low-risk outcome needing investigation, design choices or coordination across components. Impact, verification and recovery are understood. | Direct. Main makes a short internal plan for approach, dependencies and checks, briefly tells the Owner the approach and proceeds. |
+| Large or high-risk | Work needs staged delivery, coordination of substantial interdependent outcomes or complex recovery, or changes high-risk behavior under `AGENTS.md` section 2. | Planned. Use a plan file, Owner approval, a separate implementor and the plan and diff gates under `AGENTS.md` sections 2–3. A documented exemption applies only to its named stage. |
 
-If any condition fails, use the planned flow. Steps: size, implement, verify, self-review with a `Tự review` block, report. Git only as granted. Close the entry by the `program-docs` rule.
+**Direct flow.** Main may proceed on an implementation request within the granted scope. A required formal program plan takes precedence and routes the task to planned flow. No separate plan document, routine approval pause or implementor session is required. Follow Loop 1, including self-review. Retain program records and close entries under `program-docs`. An explicit Owner or program requirement for planning, review, acceptance or delivery still applies. A requested review alone does not require a plan.
 
-**Medium work.** Past the small-task conditions, with one outcome and low risk:
+**Planned flow.** Follow Loop 0. Use the owning program's detail plan or evergreen initiative. A single-unit delivery program uses its root detail plan. Reshape a single-unit program before adding a second unit under `program-docs`. For work outside a program, resolve ownership before creating a required plan file.
 
-- inside a program: a normal detail plan at `docs/programs/<program>/implementation-plans/<unit>/plan.md`; medium work that an evergreen program owns is planned as that program's initiative, a detail plan in its `implementation-plans/` (`program-docs` owns the shape);
-- outside any program, when no program owns the capability (a backlog entry): no file. Main writes a short plan in chat, the Owner approves it, and it becomes the implementor brief. The PR and the entry's `Done` line are the record;
-- a single-unit program that gains a second unit is reshaped first, by the `program-docs` migration procedure.
-
-**Large or high-risk work.** Write a plan file and apply the plan and implementation gates under `AGENTS.md` sections 2 and 3. An exemption applies only to its named stage. Ask the Owner about anything the plan cannot settle.
+**Reassess.** Ask only about unresolved decisions that affect scope, behavior, risk, acceptance or permissions. Resume the same flow if the answer leaves its conditions intact. If impact or recovery remains unclear, stop before the affected change and resolve it. If a direct task grows into planned work, report the change and meet its gates before continuing. Never bypass existing approvals or infer a Git, hosted or other separate grant from task size.
 
 ## Execution boundaries
 
@@ -39,17 +36,17 @@ If any condition fails, use the planned flow. Steps: size, implement, verify, se
 
 ## Loop 0: planning
 
-- **Trigger:** an explicit planning request, unclear scope, multi-step or cross-domain work, anything touching DB, RLS, auth, permissions, payment or deployment, PR breakdown, unclear acceptance.
-- **Owner:** the `planning` skill. Read-only: analyze and propose; implement only when the Owner clearly asked for it and no skill sets a hard stop.
-- **Report:** goal, in and out of scope, confirmed facts, assumptions, open questions, dependency order, acceptance, verification, risks and a `Tự review` block. Then the approval questions in `planning` (Git and approval).
-- **Stop** and ask instead of implementing when the Owner asked for planning only, a guess would change business behavior, the work touches a high-risk area without a grant, a skill or the repo state sets a hard stop, or the request and the repo conflict.
+- **Trigger:** planned flow, an explicit request for a plan (chat is sufficient for a direct task unless a file is requested), or a plan required by the owning program. Resolve material uncertainty during discovery before drafting.
+- **Owner:** `planning`. Use its PR breakdown procedure when splitting or batching work. A planning-only request stops at the plan.
+- **Report:** goal, scope, evidence, assumptions, open questions, dependencies, acceptance, verification and risks. Self-review before presenting the plan. Follow `planning` (Git and approval) for grants when proceeding.
+- **Stop** before implementation if scope or acceptance is unresolved, required authority is missing, a hard stop applies or the request conflicts with the repo.
 
 ## Loop 1: checkpoint
 
 - **Trigger:** an implementation task is done, before the turn ends. Owner: `git-pr-workflow` plus any domain skill touched.
 - **Universal minimum review**, for every actual change: only the intended scope changed, no unrelated formatting (Prettier on a touched file is related: `git-pr-workflow`, Format the changed files), no secrets, debug code or conflict markers, claims match behavior, verification fits the risk, staged, unstaged and untracked content is known.
-- **Verification timing:** run focused checks while implementing and verify the affected area at each checkpoint. After implementation and the whole-diff review corrections, complete the final regression before reporting ready for review or delivery. Scope, commands, evidence reuse and repeat conditions belong to [test-quality-strategy, Verification stages](../.claude/skills/test-quality-strategy/SKILL.md#verification-stages); an intermediate checkpoint is not final verification.
-- **Report:** changed files and why, checks actually run with results, remaining risks, gaps and manual QA, a `Tự review` block, a proposed English Conventional Commit message, and the git and remote state.
+- **Verification timing:** run focused checks while implementing and verify the affected area at each checkpoint. After implementation and the whole-diff review corrections, complete the applicable final checks before reporting ready for review or delivery. Scope, commands, evidence reuse and repeat conditions belong to [test-quality-strategy, Verification stages](../.claude/skills/test-quality-strategy/SKILL.md#verification-stages); an intermediate checkpoint is not final verification.
+- **Report:** briefly state the result, relevant changes, checks and outcomes, gaps (including manual QA), risks and Git/remote state. Group related files for direct work. For planned work include checkpoint evidence and deviations. Give a proposed English Conventional Commit message when awaiting commit, or the actual hash and message after committing.
 - **Stop:** do not stage, commit, push, open a PR, merge, deploy or touch a remote service unless the Owner granted that action.
 
 ## Loop 2: review
@@ -67,24 +64,13 @@ If any condition fails, use the planned flow. Steps: size, implement, verify, se
 
 ## Self-review
 
-A pass is one full review of the current candidate. Review after writing a plan, after each checkpoint, and once more over the whole diff before it goes to review or delivery. A later correction gets its own review. Repeat until a pass leaves no `Critical` or `Required` finding; there is no pass cap.
+Review every plan, direct implementation and checkpoint, and cover the entire diff before independent review or delivery. A single pass can cover both checkpoint and final review only for the same unchanged candidate, scope and current evidence. Review corrections again and repeat until no `Critical` or `Required` finding remains.
 
 At a checkpoint the order is: finish the work, self-review, fix and review again until a pass leaves no `Critical` or `Required`, and only then commit (when granted). A correction commit answers a finding from a review after the commit (Main, Codex, Owner QA, or the author's own pass over the whole diff), never the author's pre-commit pass.
 
 The method (anchor on the real candidate, falsify, verify) and the finding format are owned by the `code-review` skill (Self-review). A finding that cannot be fixed goes to the Owner through the supported native question interface (`AGENTS.md` section 6) with a recommended resolution; an implementor returns it to Main instead of asking. Never stop silently or report the work as passed. Self-review does not replace a required Codex review or manual QA, and never widens permission.
 
-**`Tự review` block.** Every plan and implementation report carries one:
-
-```text
-Tự review:
-- Object: <plan revision or commit/diff>, checked against <request or plan>
-- Sources: <files read at this boundary>
-- Claims: <claim> — <command or file:line>
-- Checks: <command> — <result>; <command> reused because <why the last edit cannot affect it>
-- Findings: <pass 1: findings by severity and fix>; <last pass: 0 Critical, 0 Required>
-```
-
-Small work may use two lines but still names concrete evidence. "No issues found" alone does not count.
+Keep the review itself internal. Report findings briefly with their resolution or remaining impact. Omit a dedicated self-review section and pass-by-pass logs. Always disclose blockers, failed or missing checks and unresolved risks. Explicit review reports still follow Loop 2.
 
 ## Handoff
 

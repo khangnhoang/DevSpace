@@ -28,7 +28,7 @@ Read [Branch start, commit and history](references/branch-and-commit.md) before 
 
 ## Format the changed files
 
-The delivery order is: implement, format the changed files, self-review, test, commit. Before the self-review of a checkpoint or small task, run `npm run format -- <paths>` on every file the change added or modified (`git status --short` lists them). Prettier formats the whole file, so a touched file may change beyond your edit; that is in scope, and the report says which files Prettier changed beyond the edit. Never format a file the change does not otherwise touch, or the whole repository: existing code is not reformatted in bulk. Files `.prettierignore` lists (Markdown included) are skipped.
+The delivery order is: implement, format the changed files, verify and self-review, then commit when granted. Before the self-review of a checkpoint or direct task, run `npm run format -- <paths>` on every file the change added or modified (`git status --short` lists them). Prettier formats the whole file, so a touched file may change beyond your edit; that is in scope, and the report says which files Prettier changed beyond the edit. Never format a file the change does not otherwise touch, or the whole repository: existing code is not reformatted in bulk. Files `.prettierignore` lists (Markdown included) are skipped.
 
 ## Commit
 
@@ -36,7 +36,7 @@ Read [branch-and-commit.md](references/branch-and-commit.md) when you are about 
 
 - permission exists; the checkpoint's scope and acceptance are complete and its self-review passed (`docs/agent-loops.md`, Self-review); checks for this verification stage ran or have valid reused evidence under [test-quality-strategy, Verification stages](../test-quality-strategy/SKILL.md#verification-stages), and `npm run format:check -- <changed paths>` passed (a file it reports is formatted and its change reviewed again before the commit); no conflict marker, debug code or secret; no unresolved decision;
 - stage explicit paths (`git add path/a path/b`), never `git add .`, on an independent or a stacked branch alike; inspect `git diff --cached` and `git diff --check`;
-- one commit per checkpoint (a small task without checkpoints: as `docs/agent-loops.md` Sizing allows); split a checkpoint only for a reason you state in the report (for example a part that must revert alone). Commit in its own message after every edit succeeded, never in parallel with an edit. Message `<type>(<scope>): <imperative summary>`, language per `AGENTS.md` section 1, no trailing period, no vague words ("update files", "final fix").
+- one commit per checkpoint (for direct work without checkpoints, group by coherent outcome); split a checkpoint only for a reason you state in the report (for example a part that must revert alone). Commit in its own message after every edit succeeded, never in parallel with an edit. Message `<type>(<scope>): <imperative summary>`, language per `AGENTS.md` section 1, no trailing period, no vague words ("update files", "final fix").
 
 Fixes for findings of a review after the commit are new correction commits; never amend a reviewed commit by default.
 

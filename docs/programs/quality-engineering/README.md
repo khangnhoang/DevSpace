@@ -38,6 +38,6 @@ Progress: [progress.md](progress.md). Problems: [problems.md](problems.md). Futu
 ## 5. Opening an initiative
 
 1. Record the Owner-selected work in this program and verify it has one owner.
-2. Main discovers current behavior and writes the next detail plan using the `program-docs` template; add its initiative row here.
+2. Size the work under `docs/agent-loops.md` (Sizing). Record direct work as a milestone in `progress.md` without an initiative plan or row. For planned work, write the next detail plan using the `program-docs` template and add its initiative row here, then follow steps 3 and 4.
 3. Self-review with `code-review`; use independent plan and diff gates when risk or the Owner requires them. Permissions remain in `AGENTS.md` section 4.
 4. Obtain plan approval and implementation authority before assigning the separate implementor session; maintain State in [progress.md](progress.md).

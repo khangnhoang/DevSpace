@@ -76,7 +76,7 @@ A manual review at fixed points: Main runs it when a delivery program opens or c
 
 1. Run `npm outdated`, `npm audit` and `npm audit --omit=dev`.
 2. Review every direct dependency in the root and workspace manifests and all special cases under Dependency rows, the exact pins included (Supabase CLI, `@playwright/test`, the `monaco-editor` version, the Node major), against the latest release and advisories.
-3. Change no file except records. A patch update becomes one small task. Each minor, major or security update not yet tracked becomes or updates an entry of the `dependency-maintenance` program (one entry per package; `problems.md` for a security finding, `future-features.md` otherwise), in the shape `program-docs` gives, or is named in the section 2 facts of an initiative plan of that program that will update it.
+3. Change no file except records. Size each patch under `docs/agent-loops.md` and the dependency-maintenance charter, including decision 3. Each minor, major or security update not yet tracked becomes or updates an entry of the `dependency-maintenance` program (one entry per package; `problems.md` for a security finding, `future-features.md` otherwise), in the shape `program-docs` gives, or is named in the section 2 facts of an initiative plan of that program that will update it.
 4. Install nothing: an update starts only on the Owner's request (`AGENTS.md` section 4).
 
 ## Dependency rows

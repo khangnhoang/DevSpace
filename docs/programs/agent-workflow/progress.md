@@ -144,4 +144,5 @@ One line each, newest last. No review rounds or command logs.
 - 2026-11-27 AW-U15 completed: merged with CI green; accepted deviations: Main implemented in its own session and committed groups before the final audit (Owner, 2026-11-24), and the TM-U4 catch-up credits the production outcomes to Main's production check (PR 93, `7c89e03`).
 - 2026-12-12 Instruction audit round 1 corrected database, payment, form, API validation and GitHub delivery guidance against the implementation and tool contracts (`53520cc`).
 - 2026-12-12 Instruction audit round 2 aligned task sizing, chat briefs, CLI retries, local QA, migration review and skill triggers with the Owner's decisions on visual checks and dependency coverage (`906db07`).
-- 2026-12-12 Instruction audit round 3 moved situational procedures into linked skill references, including the AW-F6 test strategy split, and removed duplicate Git summaries (this commit).
+- 2026-12-12 Instruction audit round 3 moved situational procedures into linked skill references, including the AW-F6 test strategy split, and removed duplicate Git summaries (`faf5f4f`).
+- 2026-12-12 Instruction audit round 4 introduced direct Small and Medium work, risk-based local verification and concise reporting while retaining mandatory self-review, independent gates and separate permissions (this commit).

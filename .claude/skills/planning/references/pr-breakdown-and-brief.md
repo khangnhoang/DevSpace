@@ -16,7 +16,7 @@ Parallel only when prerequisites are met, contracts are stable, file and state o
 
 ## Brief for the implementor session
 
-The approved plan (`docs/agent-loops.md`, Sizing) is the source of truth and wins over the brief on any conflict; it does not win over shared authority (`AGENTS.md`, `docs/agent-loops.md`). For a file, cite its path and revision. For a medium backlog task planned in chat, include the exact approved text with a stable revision label and the approval reference. In both cases add only missing handoff details. Do not restate the plan's scope or acceptance in new words.
+The approved plan (`docs/agent-loops.md`, Sizing) is the source of truth and wins over the brief on any conflict; it does not win over shared authority (`AGENTS.md`, `docs/agent-loops.md`). For a file, cite its path and revision. For an explicitly approved chat plan where a file is not required, include the exact approved text with a stable revision label and the approval reference. In both cases add only missing handoff details. Do not restate the plan's scope or acceptance in new words.
 
 Include:
 
@@ -26,7 +26,7 @@ Include:
 - a hosted database metadata snapshot when the work touches the database (the implementor cannot reach hosted: `AGENTS.md` section 4);
 - files and domains not to touch; how to size the work if it grows (return to Main, do not widen scope);
 - concerns the plan does not cover, stated as a risk to prove with the expected result;
-- the report: per checkpoint the changed files and why, the checks run with exact results, a `Tự review` block, deviations from the plan, remaining risks, the commit list.
+- the report: per checkpoint the changed files and why, the checks run with exact results, any self-review findings and resolutions, deviations from the plan, remaining risks, the commit list.
 
 What the implementor does with a discovery:
 

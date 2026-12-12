@@ -38,6 +38,6 @@ At most one initiative has an open plan at a time. A closed initiative keeps its
 ## 5. Opening an initiative
 
 1. The Owner names the work, or a finding is recorded first as an entry in this program's `problems.md` or `future-features.md` with its label.
-2. Main confirms no initiative of this program has an open plan (ADR 0002) and sizes the work (`docs/agent-loops.md`, Sizing). A fix that meets the small-task conditions needs no plan and no row; it is one milestone in `progress.md`.
+2. Main confirms no initiative of this program has an open plan (ADR 0002) and sizes the work (`docs/agent-loops.md`, Sizing). Record direct work as a milestone in `progress.md` without an initiative plan or row.
 3. Otherwise Main writes the detail plan at `implementation-plans/se-u<n>-<slug>/plan.md` with the next `SE-U<n>` under the allocation rule in `program-docs` and adds its row above. SE-U1 starts from the H2-2b scope and the reservation design in [plan-h2.md](../security-hotfix/plan-h2.md). The Codex gate runs on the plan and on the implementation diff, because every initiative touches auth, payment, permissions or the schema (`AGENTS.md` section 3).
 4. The Owner approves the plan; State in `progress.md` then names the initiative and its revision. A hosted step follows `supabase-migration` (Hosted apply) with its separate grants.

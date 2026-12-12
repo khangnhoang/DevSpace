@@ -39,6 +39,6 @@ At most one initiative has an open plan at a time. A closed initiative keeps its
 ## 5. Opening an initiative
 
 1. A dependency check (`dependency-updates`, Dependency check) or the Owner names the work; the result is an entry in `problems.md` or `future-features.md` of this program.
-2. Main confirms no initiative of this program has an open plan (ADR 0002) and sizes the work (`docs/agent-loops.md`, Sizing). A single patch or minor of one package that meets the small-task conditions needs no plan and no row; it is one milestone in `progress.md`.
+2. Main confirms no initiative of this program has an open plan (ADR 0002) and sizes the work (`docs/agent-loops.md`, Sizing). Only a single patch or minor of one package eligible for direct flow and outside decision 3 may proceed without an initiative. Record direct work as a milestone in `progress.md` without an initiative plan or row.
 3. Otherwise Main writes the detail plan at `implementation-plans/dm-u<n>-<slug>/plan.md` with the next `DM-U<n>` under the allocation rule in `program-docs`, adds its row above, and self-reviews it; decision 3 and `.claude/rules.md` sections 2 and 3 decide the Codex gate.
 4. The Owner approves the plan; State in `progress.md` then names the initiative and its revision.

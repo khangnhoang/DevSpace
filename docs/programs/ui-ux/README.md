@@ -36,6 +36,6 @@ At most one initiative has an open plan at a time. A closed initiative keeps its
 ## 5. Opening an initiative
 
 1. An upgrade audit or the Owner names the work; the result is an entry in this program's `problems.md` or `future-features.md`.
-2. Main confirms no initiative of this program has an open plan (ADR 0002) and sizes the work (`docs/agent-loops.md`, Sizing). A fix that meets the small-task conditions needs no plan and no row; it is one milestone in `progress.md`.
+2. Main confirms no initiative of this program has an open plan (ADR 0002) and sizes the work (`docs/agent-loops.md`, Sizing). Record direct work as a milestone in `progress.md` without an initiative plan or row.
 3. Otherwise Main writes the detail plan at `implementation-plans/ux-u<n>-<slug>/plan.md` with the next `UX-U<n>` under the allocation rule in `program-docs`, adds its row above and self-reviews it; `AGENTS.md` section 3 decides the Codex gate.
 4. The Owner approves the plan; State in `progress.md` then names the initiative and its revision.

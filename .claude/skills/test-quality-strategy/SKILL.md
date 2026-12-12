@@ -46,7 +46,7 @@ Read [Browser E2E tests](references/e2e-tests.md) for browser or action test des
 
 ## Component tests (`components`)
 
-Read [Component tests](references/component-tests.md) when choosing, writing, reviewing or debugging jsdom coverage, including its limits and required mutation checks.
+Read [Component tests](references/component-tests.md) when choosing, writing, reviewing or debugging jsdom coverage, including its limits and how to prove a test detects a fault.
 
 ## E2E rule
 
@@ -109,17 +109,21 @@ Reproduce the bug first when practical, then write a focused test tied to the ob
 
 ## Verification stages
 
-`docs/agent-loops.md` owns checkpoint and final-review timing. Select checks at those boundaries as follows:
+Use the same final checks for direct and planned work with the same risk and impact. Reassess after the last correction. CI and stricter Owner, program and approved plan requirements still apply.
+
+**Mutation checks.** For each new or changed test of a guard, limit, gate, authorization rule or RLS policy, and for each replacement for a removed E2E row, break the protected behavior locally, observe the expected failure and restore the change. Use only isolated test inputs and unpublished changes. Never edit a published migration or weaken a live control. For ordinary tests, demonstrate sensitivity with a failing pre-fix case, contrasting inputs with distinct expected results or a targeted mutation. No separate mutation run per ordinary test is required.
 
 | Stage | Checks |
 | --- | --- |
 | Implementation | Add or extend regression tests with the behavior, and run the affected files/rows at the smallest sufficient layer. Include callers, shared dependencies, actors and persisted invariants affected by the change, not only files whose names match the diff. |
 | Checkpoint | Verify the whole affected area and the applicable static checks before reporting the checkpoint. Widen early for shared auth, schemas, fixtures, test-stack tooling or configuration whose impact is broad or uncertain. A checkpoint does not automatically require every suite. |
-| Final regression | After implementation and the whole-diff review corrections, run `npm test` and `npm run test:e2e` once without file, project or name filters for a code, test, dependency or executable-config change, except for Prettier-only updates below. Also run typecheck, lint and build, and `docs:check` when its inputs changed. This is the final regression check, not a command to repeat at every checkpoint. |
-| Correction after verification | Run the regression tests and checks the correction can invalidate. Reuse earlier passing evidence only with a concrete dependency-based reason; changes to shared behavior/tooling or uncertain impact require the relevant full suites again. Do not rerun application suites for a later prose-only correction. |
+| Final regression | For bounded, low-risk changes, run the affected checks from the command table, including callers and relevant failure paths. Run a full regression for large or high-risk changes, broad or uncertain impact, or an explicit requirement. Apply the prose-only and Prettier-only exceptions below. |
+| Correction after verification | Rerun checks the correction could invalidate. Reuse passing evidence only with a concrete dependency-based reason. Broad or uncertain changes require full regression. A later prose-only correction does not invalidate application results. |
 | Docs-only | Run `npm run docs:check`; run `npm run docs:check:test` when the checker changed. Application suites, typecheck and build are not required locally for prose-only changes. CI still follows its own workflow. |
 
-A focused pass is checkpoint evidence, not evidence that the full suites passed. Final regression must have current passing evidence before reporting the implementation ready for review or delivery; a missing prerequisite or failed check remains pending or blocked. Preserve explicit Owner QA, approved plan minima and independent review gates.
+Full regression means unfiltered `npm test` and `npm run test:e2e`, root typecheck, lint and build, plus applicable API checks below. Run `npm run docs:check` whenever its inputs change. For bounded changes, keep static checks, build affected outputs when compilation, bundling, route generation or deployment artifacts are at issue, and explain why the selected tests cover the impact. If that boundary cannot be justified, run full regression.
+
+A focused run may satisfy final verification only within the bounded case. State its scope and any omitted suites. Required checks must have current passing evidence before reporting readiness. Missing prerequisites and failures stay visible. Never waive Owner QA, approved acceptance or independent review.
 
 Use the existing npm entry points with file/name/project filters for focused runs; `npm test` and `npm run test:e2e` retain their lock, target checks, writer settlement and audit even with filters. Do not invoke database Vitest or Playwright directly to avoid startup work. Automatic import-based selection alone does not cover route wiring, database policies or fixtures; select those from the affected contract.
 
@@ -129,7 +133,7 @@ An update that changes only the `prettier` version and its lockfile resolution u
 
 ## Repeatability checks
 
-One passing final regression run per suite is the default. Neither a writing test nor an automatic reset alone requires a second full run. The end-of-run audit already detects residue in the tables and columns it includes (Test stack).
+When full regression is required, one passing run per suite is the default. Neither a writing test nor an automatic reset alone requires a second full run. The end-of-run audit already detects residue in the tables and columns it includes (Test stack).
 
 - When changing fixture ownership/cleanup, seed/reset behavior or the test-stack lifecycle, verify the affected writing tests after a reset and again on the retained stack, without a forced reset between runs. Keep the commands' reset/no-reset and cleanup/audit outcomes. A second run that resets again does not prove retained-state repeatability; report that gap rather than claim it passed. Use focused repeats when the affected scope is bounded, and full repeats when it is shared or uncertain.
 - Repeat for any additional acceptance check only with a named risk, scope and expected evidence. Audit-excluded sign-in/access timestamps are not evidence of a defect by themselves; if a changed contract depends on state outside the audit, assert that state directly rather than rely on another green run.
@@ -137,26 +141,26 @@ One passing final regression run per suite is the default. Neither a writing tes
 
 ## Which command for which change
 
-The rows select behavior-specific coverage and commands; Verification stages determines their scope and timing, including the final regression across suites. Run the row for each kind of change. Keep the root checks (`npx tsc --noEmit`, `npm run lint` with 0 problems) for any code change. They exclude `backend/`. For changes affecting the API, including shared schemas and build inputs, also run `npm run typecheck:api` and `npm run lint:api` (0 problems), and include `npm run build:api` in final regression. "Docker" means Docker Desktop running (the test commands start the test stack and reset it under Test stack themselves); "Chromium" means `npx playwright install chromium`.
+Use each applicable row. The Verification stages section determines whether to filter to affected cases or run full suites. Keep the root checks (`npx tsc --noEmit`, `npm run lint` with 0 problems) for any code change. They exclude `backend/`. For changes affecting the API, including shared schemas and build inputs, also run `npm run typecheck:api` and `npm run lint:api` (0 problems), and include `npm run build:api` in final regression. "Docker" means Docker Desktop running (the test commands start the test stack and reset it under Test stack themselves); "Chromium" means `npx playwright install chromium`.
 
 | Change | Run | Needs |
 | --- | --- | --- |
 | Pure helper (`lib`, `__tests__/helpers`) | `npm run test:unit` | nothing |
 | Client component logic (`app/**/_components`, `app/components`) | component test under `__tests__/unit/components/`; `npm run test:unit` | nothing |
-| API route or guard (`backend/`) | an `api` row under `__tests__/api/` for each applicable guarantee, a mutation per row, and a through-Next row in `api-topology.spec.ts` when the browser path matters; `npm test`, then `npm run test:e2e` | Docker, Chromium for E2E |
+| API route or guard (`backend/`) | an `api` row under `__tests__/api/` for each applicable guarantee, mutation checks under Verification stages, and a through-Next row in `api-topology.spec.ts` when the browser path matters; `npm test`, plus `npm run test:e2e` for affected browser or through-Next behavior | Docker, Chromium for E2E |
 | Server action (`app/action`) | unit tests for pure logic; add/extend actor endpoint tests for applicable validation, permission and persistence guarantees, using the existing Playwright action/API fixture with scoped extensions as needed; `npm run test:e2e`; add `npm test` for distinct database boundaries | Docker, Chromium for E2E |
 | RLS policy, grant or migration | `npm test`; the migration hash resets the test stack; use Repeatability checks for any repeat | Docker |
 | Seed (`supabase/seed.sql`) | `npm test`, `npm run test:e2e` | Docker, Chromium |
-| Page or UI flow | select unit/integration/E2E assertions by the contract; add/extend browser rows for wiring/state that needs them and run `npm run test:e2e`; justify residual manual checks (`frontend-workflow`) and preserve approved minima | Docker, Chromium for E2E |
+| Page or UI flow | run affected tests by contract. Add or extend and run `npm run test:e2e` rows for integration or browser behavior that requires them. For isolated copy or styling, check the affected screen under `frontend-design`; justify residual manual checks (`frontend-workflow`) and preserve approved minima | Docker and Chromium when running E2E |
 | E2E helper, fixture or env map (`__tests__/e2e`, `__tests__/helpers/e2e-env.ts`, `scripts/e2e`) | `npm run test:unit`, `npm run test:e2e` | Docker, Chromium |
-| Dependency (`package.json`, `package-lock.json`); procedure per update type: [dependency-updates](../dependency-updates/SKILL.md) | static checks, `npm run build`, `npm test`, `npm run test:e2e`; the local exception is Prettier-only updates above | Docker, Chromium unless the Prettier-only exception applies |
+| Dependency (`package.json`, `package-lock.json`); procedure per update type: [dependency-updates](../dependency-updates/SKILL.md) | keep static checks, build affected outputs and follow package-specific requirements. Run affected suites for demonstrably isolated updates and full regression for shared runtime or tooling impact. See Prettier-only updates above | Depends on affected suites |
 | Docs only (`docs/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, `README.md`) | `npm run docs:check`; `npm run docs:check:test` when the checker changed | nothing |
 
 ## Running and reporting
 
 - During implementation run the narrowest command that can detect the change, and say why when you run wider; complete Verification stages before final delivery. A targeted run is never called a full-suite run.
 - For RLS prerequisites, see What exists. For resets and interrupted runs, see Test stack. Select repeats under Repeatability checks.
-- The report separates automated results (command, files, test counts), static checks (`npx tsc --noEmit`, `npm run lint`, `npm run docs:check`), manual QA, and what is pending or limited by the environment. Never claim a check that did not run, and never report a skipped test as passed.
+- The report separates automated results (command, files, test counts), applicable static and build checks, manual QA, and what is pending or limited by the environment. Never claim a check that did not run, and never report a skipped test as passed.
 - Test files are type-checked by `next build` and `tsc`: run `npx tsc --noEmit`. New files add no lint problems. A session file or report under `__tests__/e2e/.auth/`, `test-results/` or `playwright-report/` is never committed.
 
 ## Resources
@@ -169,7 +173,7 @@ The rows select behavior-specific coverage and commands; Verification stages det
 ## Checklist
 
 - [ ] applicable guarantees map to assertions, layers, files and prerequisites; distinct boundaries covered without duplicate matrices
-- [ ] focused/checkpoint evidence is separate from final regression; reused results remain valid, and repeats name their risk and reset/no-reset evidence
+- [ ] final verification scope is justified, reused results remain valid, and repeats name their risk and reset/no-reset evidence
 - [ ] applicable allowed and denied paths covered; hidden rows proven to exist before an empty result
 - [ ] names state actor, condition and outcome; matrix IDs and known-bug IDs follow the naming rule
 - [ ] safe target (test stack, not dev), owned data, failure cleanup and the unclean/audit outcome verified; detection limits stated

@@ -24,4 +24,4 @@ Read this when changing or reviewing a policy, a permission helper, a grant, a b
 
 ## Verification details
 
-For each RLS or grant change: cover the command and actor matrix above, applicable predicates, ownership and admin cases, and private or removed rows where relevant. Write them as RLS tests in `__tests__/rls` (`test-quality-strategy`) and run `npm test` on the test stack before any hosted step. Main's hosted postflight stays: simulated-role SQL or REST calls on the hosted database after approval, `pending` until then.
+For each RLS or grant change: cover the command and actor matrix above, applicable predicates, ownership and admin cases, and private or removed rows where relevant. Write them as RLS tests in `__tests__/rls` (`test-quality-strategy`) and follow the [test gate for hosted rollout](../SKILL.md#hard-rules). Main's hosted postflight stays: simulated-role SQL or REST calls on the hosted database after approval, `pending` until then.

@@ -9,7 +9,7 @@ import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import { IS_PUBLIC, IS_SENSITIVE, type SessionUser } from "./decorators";
 import { SessionService } from "./session.service";
-import { extractToken } from "./token";
+import { extractToken, matchesSession } from "./token";
 
 // Default deny: a route without @Public() needs a live session. The guard answers 401 with the framework's generic
 // body (no token, no user data) and 503 when the Auth server could not be asked.
@@ -30,6 +30,9 @@ export class SessionGuard implements CanActivate {
       .getRequest<Request & { user?: SessionUser }>();
     const token = extractToken(request.headers);
     if (!token) throw new UnauthorizedException();
+    const expected = request.get("x-expected-session");
+    if (expected !== undefined && !matchesSession(token, expected))
+      throw new UnauthorizedException();
     const sensitive =
       this.reflector.getAllAndOverride<boolean>(IS_SENSITIVE, targets) === true;
     const result = await this.sessions.verify(token, { sensitive });

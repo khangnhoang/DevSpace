@@ -1,8 +1,6 @@
 import { z } from "zod";
 
-// Client-side Zod is a UX layer (app-foundation master plan, decision 1): the writes still go through the
-// browser Supabase client and RLS stays the enforcement. These schemas therefore refuse only what the database
-// already refuses or what is blank, and never a value the forms send today (AF-U3 plan, AC7).
+// Reviews and comments still rely on RLS. Notes share validation with the API.
 const blankToNull = z.literal("").transform(() => null);
 
 const optionalText = z.string().trim().pipe(blankToNull.or(z.string()));
@@ -45,9 +43,30 @@ export const commentSchema = z.object({
     .refine((value) => [...value].length <= 999, COMMENT_TOO_LONG_MESSAGE),
 });
 
-export const noteSchema = z.object({
-  content: z.string().trim().min(1, NOTE_CONTENT_MESSAGE),
+const lessonId = z.int().positive();
+export const noteQuery = z.strictObject({
+  lessonId: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform(Number)
+    .pipe(lessonId),
 });
+export const noteList = z.strictObject({ lessonId });
+export const noteCreate = z.strictObject({
+  lessonId,
+  requestId: z.uuid(),
+  timestamp: z.int().min(0).max(2147483647),
+  content: z
+    .string()
+    .trim()
+    .min(1, NOTE_CONTENT_MESSAGE)
+    .refine((value) => !/[\0\uD800-\uDFFF]/u.test(value), NOTE_CONTENT_MESSAGE),
+});
+export const noteRemove = z.strictObject({ lessonId, id: z.int().positive() });
+export const noteSchema = noteCreate.pick({ content: true });
+export type NoteCreate = z.input<typeof noteCreate>;
+export type NoteRemove = z.input<typeof noteRemove>;
+export type NoteList = z.input<typeof noteList>;
 
 export type ProfileFormInput = z.input<typeof profileSchema>;
 export type ProfileFormValues = z.output<typeof profileSchema>;

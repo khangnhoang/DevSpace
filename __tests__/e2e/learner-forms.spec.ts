@@ -20,6 +20,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../helpers/e2e-env";
 import { IDS, authFile } from "./accounts";
+import { watchLearningRequests } from "./learning-requests";
 import { recordMutations } from "./confirm-dialog";
 import { expect, test } from "./fixtures";
 import {
@@ -36,6 +37,7 @@ import {
   reserveStudentReview,
   studentCommentsWith,
   studentNoteCount,
+  storedStudentNotes,
   studentNotesWith,
   studentProfile,
   studentReviews,
@@ -654,7 +656,7 @@ test.describe("lesson note form", () => {
   async function openNotes(page: Page) {
     await page.goto(LESSON_URL);
     await page.getByTitle("Mở ghi chú").click();
-    await expect(input(page)).toBeEnabled();
+    await expect(input(page)).toBeEditable();
   }
 
   test("[F7] adds a note, one row for a repeated Enter or a repeated submit", async ({
@@ -679,6 +681,69 @@ test.describe("lesson note form", () => {
       "a repeated submit writes one row",
     ).toBe(1);
     expect(await studentNotesWith(byEnter)).toBe(1);
+  });
+
+  test("[F7a] retries a lost acknowledgement once, reconciles by ID and deletes only that note", async ({
+    page,
+    serverRecords,
+  }) => {
+    const seen = watchLearningRequests(page.context());
+    const content = fixtureLabel("E2E retry");
+    await reserveStudentNote(content);
+    await openNotes(page);
+    let dropped = 0;
+    await page.route("**" + LESSON_URL, async (route) => {
+      const request = route.request();
+      if (
+        dropped ||
+        !request.headers()["next-action"] ||
+        !request.postData()?.includes(content)
+      )
+        return route.fallback();
+      dropped++;
+      const result = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+      expect(result.status()).toBe(200);
+      expect(await studentNotesWith(content)).toBe(1);
+      await route.abort();
+    });
+    await input(page).fill(content);
+    await input(page).press("Enter");
+    await expect(page.getByText(/Chưa xác nhận được ghi chú/)).toBeVisible();
+    const before = await storedStudentNotes(content);
+    expect(before).toEqual([
+      {
+        id: expect.any(Number),
+        request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        timestamp: 0,
+      },
+    ]);
+    await page.getByLabel("Đóng ghi chú").click();
+    await page.getByTitle("Mở ghi chú").click();
+    const note = page.getByText(content, { exact: true });
+    await expect(note).toHaveCount(1);
+    await page.getByRole("button", { name: "Gửi lại", exact: true }).click();
+    await expect(input(page)).toHaveValue("");
+    await expect(note).toHaveCount(1);
+    expect(dropped).toBe(1);
+    expect(await storedStudentNotes(content)).toEqual(before);
+    expect(
+      serverRecords
+        .apiCalls()
+        .filter(
+          (r) =>
+            r.path === "/api/learn/notes" &&
+            r.method === "POST" &&
+            r.status === 200,
+        ),
+    ).toHaveLength(2);
+    await note.locator("..").getByLabel("Xóa ghi chú").click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Xóa", exact: true })
+      .click();
+    await expect(note).toHaveCount(0);
+    expect(await studentNotesWith(content)).toBe(0);
+    expect(seen()).toEqual([]);
   });
 
   test("[F8] a blank note shows the field error and writes nothing", async ({

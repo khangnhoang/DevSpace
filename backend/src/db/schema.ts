@@ -179,6 +179,7 @@ export const notes = pgTable("notes", {
 	content: text().notNull(),
 	timestamp: integer().default(0),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow(),
+	requestId: uuid("request_id"),
 }, (table) => [
 	foreignKey({
 			columns: [table.lessonId],
@@ -190,6 +191,7 @@ export const notes = pgTable("notes", {
 			foreignColumns: [usersInAuth.id],
 			name: "notes_user_id_fkey"
 		}).onDelete("cascade"),
+	unique("notes_user_id_request_id_key").on(table.userId, table.requestId),
 ]);
 
 export const notifications = pgTable("notifications", {

@@ -89,6 +89,12 @@ export function precheckToken(token: string, nowMs: number): TokenCheck {
   return { ok: true, expiresAtMs };
 }
 
+// A stale tab may dispatch a queued action with another session's cookies.
+// This comparison can only refuse a request. Auth still verifies the token.
+export function matchesSession(token: string, expected: string) {
+  return decodeSegment(token.split(".")[1])?.session_id === expected;
+}
+
 export function tokenKey(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }

@@ -5,9 +5,9 @@ import type { BrowserContext, Page } from "@playwright/test";
 // (the Realtime subscription of the sidebar is gone). Server action POSTs go to the page's own path and are not
 // listed. The watch covers every page of the context, including pages opened after it starts.
 const WATCHED = [
-  /^\/rest\/v1\/(enrollments|user_progress)(\/|$)/,
+  /^\/rest\/v1\/(enrollments|user_progress|notes)(\/|$)/,
   /^\/api\/enrollments(\/|$)/,
-  /^\/api\/learn\/progress(\/|$)/,
+  /^\/api\/learn\/(progress|notes)(\/|$)/,
   /^\/api\/courses\/[^/]+\/(me|continue)(\/|$)/,
   /^\/api\/profile\/courses(\/|$)/,
 ];

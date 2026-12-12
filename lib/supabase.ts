@@ -385,45 +385,6 @@ export async function editExercise(
   return { error };
 }
 
-// Logic Notes
-export async function getLessonNotes(userId: string, lessonId: number) {
-  const { data, error } = await supabase
-    .from("notes")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("lesson_id", lessonId)
-    .order("timestamp", { ascending: true });
-
-  if (error) return [];
-  return data;
-}
-
-export async function createNote(
-  userId: string,
-  lessonId: number,
-  content: string,
-  timestamp: number,
-) {
-  const { data, error } = await supabase
-    .from("notes")
-    .insert({
-      user_id: userId,
-      lesson_id: lessonId,
-      content: content,
-      timestamp: Math.floor(timestamp),
-    })
-    .select()
-    .single();
-
-  if (error) return { error: error.message };
-  return { data };
-}
-
-export async function deleteNote(noteId: number) {
-  const { error } = await supabase.from("notes").delete().eq("id", noteId);
-  return { error };
-}
-
 export async function getProfile(userId: string) {
   const { data, error } = await supabase
     .from("profiles")

@@ -270,12 +270,15 @@ export async function reserveStudentNote(content: string) {
   });
 }
 export async function studentNotesWith(content: string): Promise<number> {
+  return (await storedStudentNotes(content)).length;
+}
+export async function storedStudentNotes(content: string) {
   return must(
     await serviceRole()
       .from("notes")
-      .select("id")
+      .select("id,request_id,timestamp")
       .match({ user_id: IDS.student, lesson_id: STUDENT_LESSON_ID, content }),
-  ).length;
+  );
 }
 export async function studentNoteCount(): Promise<number> {
   return must(

@@ -170,7 +170,7 @@ One passing final regression run per suite is the default. Neither a writing tes
 
 ## Which command for which change
 
-The rows select behavior-specific coverage and commands; Verification stages determines their scope and timing, including the final regression across suites. Run the row for each kind of change, plus the static checks (`npx tsc --noEmit`, `npm run lint` with 0 problems) for any code change. "Docker" means Docker Desktop running (the test commands start the test stack and reset it under Test stack themselves); "Chromium" means `npx playwright install chromium`.
+The rows select behavior-specific coverage and commands; Verification stages determines their scope and timing, including the final regression across suites. Run the row for each kind of change. Keep the root checks (`npx tsc --noEmit`, `npm run lint` with 0 problems) for any code change. They exclude `backend/`. For changes affecting the API, including shared schemas and build inputs, also run `npm run typecheck:api` and `npm run lint:api` (0 problems), and include `npm run build:api` in final regression. "Docker" means Docker Desktop running (the test commands start the test stack and reset it under Test stack themselves); "Chromium" means `npx playwright install chromium`.
 
 | Change | Run | Needs |
 | --- | --- | --- |

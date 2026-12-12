@@ -14,7 +14,7 @@ Read this when you write or review an rls test, change the seed for one, or debu
 
 ## Reading results
 
-- A denied write asserts `expectDenied(error)`, which requires code `42501` (RLS or privilege), then reads the table back through `fixtures` to prove nothing was written. A constraint error (`23505`, `23503`) never counts as a denial: the policy was not reached.
+- A denied write asserts `expectDenied(error)`, which requires code `42501` (RLS or privilege), then reads the table back through `fixtures` to prove nothing was written. A constraint error (`23505`, `23503`) never counts as a denial: PostgreSQL evaluates applicable `WITH CHECK` expressions before constraints. A constraint failure does not prove a permission denial.
 - A write that a policy filters out (an `update` or `delete` on a row the actor cannot see) returns no error and zero rows: assert `data` equals `[]`, then read the row back to prove it is unchanged.
 - A column the actor has no grant on answers `42501`; a column that does not exist answers `42703`.
 - A select that must return nothing first proves, through `fixtures`, that the hidden rows exist. Otherwise an empty seed passes for the wrong reason.

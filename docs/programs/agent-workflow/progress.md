@@ -142,3 +142,4 @@ One line each, newest last. No review rounds or command logs.
 - 2026-11-24 AW-U15 audit round 2 correction: stacked-branch fetch stop, the write-stop scope of Hosted apply, the stale backup result, and the DM-P2 and QE-P11 evidence (`31f6104`).
 - 2026-11-24 AW-U15 audit round 3 passed with 0 Critical and 0 Required, its two Suggestions applied; final regression on the local merge `fb6e6c5` with DM-P2 and QE-P11 on Node v26.13.0: tsc, both builds, `npm test` 1,409 and `npm run test:e2e` 183 passed (`8f7afb5`).
 - 2026-11-27 AW-U15 completed: merged with CI green; accepted deviations: Main implemented in its own session and committed groups before the final audit (Owner, 2026-11-24), and the TM-U4 catch-up credits the production outcomes to Main's production check (PR 93, `7c89e03`).
+- 2026-12-12 Instruction audit round 1 corrected database, payment, form, API validation and GitHub delivery guidance against the implementation and tool contracts (this commit).

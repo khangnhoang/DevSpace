@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Query } from "@nestjs/common";
 import {
+  noQuery,
   noteQuery,
   noteCreate,
   noteRemove,
@@ -25,6 +26,7 @@ export class NotesController {
   @HttpCode(200)
   create(
     @CurrentUser() user: SessionUser,
+    @Query(new ZodPipe(noQuery)) _query: unknown,
     @Body(new ZodPipe(noteCreate)) input: NoteCreate,
   ) {
     return this.learn.createNote(user.id, input);
@@ -33,6 +35,7 @@ export class NotesController {
   @HttpCode(200)
   remove(
     @CurrentUser() user: SessionUser,
+    @Query(new ZodPipe(noQuery)) _query: unknown,
     @Body(new ZodPipe(noteRemove)) input: NoteRemove,
   ) {
     return this.learn.deleteNote(user.id, input);

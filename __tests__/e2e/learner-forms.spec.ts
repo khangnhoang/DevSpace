@@ -68,21 +68,16 @@ async function openProfileDialog(page: Page) {
   ).toBeVisible();
 }
 
-const profileWrites = (mutations: string[]) =>
-  mutations.filter(
-    (request) =>
-      request.startsWith("PATCH ") && request.includes("/rest/v1/profiles"),
-  );
-
 test.describe("profile form", () => {
   test("[F1] saves a profile without a date of birth, stores blank fields as null and writes once for a repeated Enter", async ({
     page,
+    serverRecords,
   }) => {
+    const seen = watchLearningRequests(page.context());
     await acquireStudentProfile();
     await openProfileDialog(page);
     await expect(page.getByLabel("Ngày sinh")).toHaveValue("");
 
-    const mutations = recordMutations(page);
     await page.getByLabel("Họ và tên").fill(PROFILE_NAME);
     await page.getByLabel("Giới tính").selectOption({ label: "Nam" });
     await page.getByLabel("Tỉnh / Thành phố").selectOption({ label: "Hà Nội" });
@@ -104,7 +99,11 @@ test.describe("profile form", () => {
       avatar_url: null,
     });
     expect(
-      profileWrites(mutations),
+      serverRecords
+        .apiCalls()
+        .filter(
+          (call) => call.method === "POST" && call.path === "/api/profile/me",
+        ),
       "a repeated Enter makes one write",
     ).toHaveLength(1);
 
@@ -132,11 +131,49 @@ test.describe("profile form", () => {
       dob: null,
       avatar_url: null,
     });
+    expect(seen()).toEqual([]);
     expect(await profileEmailOf(IDS.student)).toBe("student@devspace.test");
   });
 
+  test("[F15] reconciles a lost profile acknowledgement before another edit", async ({
+    page,
+    serverRecords,
+  }) => {
+    await acquireStudentProfile();
+    await openProfileDialog(page);
+    let dropped = 0;
+    await page.route("**/profile", async (route) => {
+      const req = route.request();
+      if (
+        dropped ||
+        !req.headers()["next-action"] ||
+        !req.postData()?.includes("LostProfile")
+      )
+        return route.fallback();
+      dropped++;
+      await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+      await route.abort();
+    });
+    await page.getByLabel("Họ và tên").fill("LostProfile");
+    const save = page.getByRole("button", { name: "Lưu thay đổi" });
+    await save.click();
+    await expect(page.getByText(/Chưa xác nhận được thay đổi/)).toBeVisible();
+    await expect(save).toBeEnabled();
+    await expect(page.getByLabel("Họ và tên")).toHaveValue("LostProfile");
+    await expect(
+      page.getByRole("heading", { name: "LostProfile" }),
+    ).toBeVisible();
+    expect((await studentProfile()).full_name).toBe("LostProfile");
+    expect(
+      serverRecords
+        .apiCalls()
+        .filter((c) => c.path === "/api/profile/me" && c.method === "POST"),
+    ).toHaveLength(1);
+    expect(dropped).toBe(1);
+  });
   test("[F9] a failed avatar upload keeps the dialog open with what was typed and writes nothing", async ({
     page,
+    serverRecords,
   }) => {
     await acquireStudentProfile();
     const before = await studentProfile();
@@ -169,6 +206,13 @@ test.describe("profile form", () => {
       "the Storage request was attempted and aborted",
     ).toBeGreaterThan(0);
     expect(await studentProfile()).toEqual(before);
+    expect(
+      serverRecords
+        .apiCalls()
+        .filter(
+          (call) => call.method === "POST" && call.path === "/api/profile/me",
+        ),
+    ).toEqual([]);
     expect(await avatarObjectNames()).toEqual(objectsBefore);
   });
 
@@ -232,6 +276,7 @@ test.describe("profile form", () => {
       page.getByRole("heading", { name: "Cập nhật hồ sơ" }),
     ).toBeHidden();
 
+    await page.reload();
     await expect(page.getByText("Giới tính:")).toBeVisible();
     await expect(page.getByText("Nữ", { exact: true })).toBeVisible();
     await expect(page.getByText("31/01/2000")).toBeVisible();

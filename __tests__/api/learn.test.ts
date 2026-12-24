@@ -468,9 +468,12 @@ describe("the routes are not public (G6)", () => {
         .sort();
       expect(learn).toEqual([
         "GET /api/learn/lesson false",
+        "GET /api/learn/notes false",
         "GET /api/learn/outline false",
         "GET /api/learn/progress false",
         "GET /api/learn/quiz false",
+        "POST /api/learn/notes false",
+        "POST /api/learn/notes/delete false",
         // TM-U13: the progress write is a session route too.
         "POST /api/learn/progress false",
       ]);

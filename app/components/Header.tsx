@@ -14,7 +14,9 @@ import {
   Shield,
   Code2,
 } from "lucide-react";
-import { User } from "@supabase/supabase-js";
+import { useSession } from "@/lib/use-session";
+import { useProfile } from "@/lib/use-profile";
+import { readHeader } from "@/app/action/profile";
 import CustomAvatar from "./CustomAvatar";
 
 interface SearchResult {
@@ -50,9 +52,11 @@ export default function Header() {
   const router = useRouter();
 
   // --- STATE & REF ---
-  const [user, setUser] = useState<User | null>(null);
-  const [userRole, setUserRole] = useState<string>("user");
-  const [userAvatar, setUserAvatar] = useState<string | null>(null);
+  const session = useSession();
+  const user = session?.user;
+  const header = useProfile(session?.key, readHeader);
+  const userRole = header?.status === "ok" ? header.data.role : "user";
+  const userAvatar = header?.status === "ok" ? header.data.avatar_url : null;
 
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -69,63 +73,6 @@ export default function Header() {
       currency: "VND",
     }).format(amount);
   };
-
-  // =========================
-  // 1. LOGIC AUTH + PROFILE
-  // =========================
-  useEffect(() => {
-    let isMounted = true;
-
-    const fetchUserProfile = async (userId: string) => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("role, avatar_url")
-        .eq("id", userId)
-        .maybeSingle();
-
-      if (!isMounted) return;
-
-      if (data && !error) {
-        setUserRole(data.role || "user");
-        setUserAvatar(data.avatar_url || null);
-      }
-    };
-
-    const init = async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (!isMounted) return;
-
-      if (session?.user) {
-        setUser(session.user);
-        fetchUserProfile(session.user.id);
-      }
-    };
-
-    init();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!isMounted) return;
-
-      if (session?.user) {
-        setUser(session.user);
-        fetchUserProfile(session.user.id);
-      } else {
-        setUser(null);
-        setUserRole("user");
-        setUserAvatar(null);
-      }
-    });
-
-    return () => {
-      isMounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
 
   // =========================
   // 2. LOGIC SEARCH

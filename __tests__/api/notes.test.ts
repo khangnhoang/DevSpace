@@ -204,6 +204,11 @@ it("[N2] rejects forged ownership, invalid input, stale sessions and cross-site 
   ).toBe(403);
   expect(await read(writer)).toEqual([]);
   expect(await read(b)).toEqual(before);
+  expect((await send(writer, input, "?userId=" + b.userId)).status).toBe(400);
+  expect(
+    (await send(writer, { lessonId: lesson, id: 1 }, "/delete?role=admin"))
+      .status,
+  ).toBe(400);
   const created = await ok(await send(writer, { ...input, content: " test " }));
   expect(await read(writer)).toEqual([
     expect.objectContaining({

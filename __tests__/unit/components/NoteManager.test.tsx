@@ -116,3 +116,28 @@ it("reloads after an uncertain delete and blocks changes until the read succeeds
   await screen.findByText(/Chưa có ghi chú/);
   expect(mocks.deleteNote).toHaveBeenCalledOnce();
 });
+it.each(["create", "delete"])(
+  "clears the notes and the draft when access is lost on %s",
+  async (operation) => {
+    const user = userEvent.setup();
+    mocks.getLessonNotes.mockResolvedValue({
+      status: "ok",
+      data: { notes: [saved] },
+    });
+    const refused = { status: "refused", code: 403 };
+    mocks.createNote.mockResolvedValue(refused);
+    mocks.deleteNote.mockResolvedValue(refused);
+    render(view());
+    await user.click(screen.getByTitle("Mở ghi chú"));
+    await screen.findByText("memo");
+    await user.type(screen.getByLabelText("Nội dung ghi chú"), "draft");
+    if (operation === "create") await user.keyboard("{Enter}");
+    else {
+      await user.click(screen.getByLabelText("Xóa ghi chú"));
+      await user.click(await screen.findByRole("button", { name: "Xóa" }));
+    }
+    await screen.findByText(/không còn quyền xem ghi chú/);
+    expect(screen.queryByText("memo")).toBeNull();
+    expect(screen.getByLabelText("Nội dung ghi chú")).toHaveValue("");
+  },
+);

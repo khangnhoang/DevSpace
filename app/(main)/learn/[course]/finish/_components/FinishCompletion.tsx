@@ -1,45 +1,26 @@
 "use client"; // 👈 1. Đánh dấu Client Component
 
-import React, { useEffect, useState } from "react";
+import { useSession } from "@/lib/use-session";
+import { useProfile } from "@/lib/use-profile";
+import { readFinish } from "@/app/action/profile";
 import Link from "next/link";
 import { Home } from "lucide-react";
 import DownloadCertificateBtn from "@/app/components/DownloadCertificateBtn";
-import { supabase } from "@/lib/supabase"; // Import supabase client
-
-// The completion screen. The gate is on the server in ../page.tsx; the student's name is still read in the browser
-// (TM-U14 moves it).
 export default function FinishCompletion({ course }: { course: string }) {
-  // State để lưu tên người dùng
-  const [studentName, setStudentName] = useState("Đang tải...");
-
-  // 👈 3. Dùng useEffect để lấy tên thật của user
-  useEffect(() => {
-    const getUserProfile = async () => {
-      // Lấy user hiện tại
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (user) {
-        // Lấy thông tin từ bảng profiles (nếu ông có lưu full_name ở đó)
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("full_name")
-          .eq("id", user.id)
-          .single();
-
-        // Ưu tiên lấy full_name trong profile, nếu không có thì lấy email
-        if (profile?.full_name) {
-          setStudentName(profile.full_name);
-        } else {
-          setStudentName(user.email?.split("@")[0] || "Học viên");
-        }
-      }
-    };
-
-    getUserProfile();
-  }, []);
-
+  const session = useSession();
+  const answer = useProfile(session?.key, readFinish);
+  const missing = answer?.status === "refused" && answer.code === 404;
+  const failed = answer && answer.status !== "ok" && !missing;
+  const studentName =
+    session === null
+      ? "Học viên"
+      : !session || !answer
+        ? "Đang tải..."
+        : failed
+          ? "Không thể tải tên học viên."
+          : (answer.status === "ok" && answer.data.full_name) ||
+            session.user.email?.split("@")[0] ||
+            "Học viên";
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-white p-4 text-center">
       <div className="mb-8 animate-bounce text-6xl">🏆</div>
@@ -84,7 +65,7 @@ export default function FinishCompletion({ course }: { course: string }) {
         </Link>
 
         {/* Nút download giữ nguyên */}
-        <DownloadCertificateBtn />
+        {session && answer && !failed && <DownloadCertificateBtn />}
       </div>
     </div>
   );

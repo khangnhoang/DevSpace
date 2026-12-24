@@ -4,6 +4,7 @@ import { SearchResultImage } from "@/app/components/Header";
 
 // The Header module imports the Supabase client and the router; neither is used by the image, so both are stubbed.
 // next/image runs for real: the fallback depends on its onError reaching the component.
+vi.mock("@/app/action/profile", () => ({ readHeader: vi.fn() }));
 vi.mock("@/lib/supabase", () => ({ searchLesson: vi.fn(), supabase: {} }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 

@@ -1,15 +1,15 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-// TM-U13 AC10: the browser reads and writes enrollments and progress only through server actions and Server
-// Components, so it sends nothing to either table's REST path or to a TM-U13 API route, and opens no socket
+// TM-U13 and TM-U14: the browser accesses private learning data only through server actions and Server
+// Components, so it sends nothing to the corresponding REST paths or session API routes, and opens no socket
 // (the Realtime subscription of the sidebar is gone). Server action POSTs go to the page's own path and are not
 // listed. The watch covers every page of the context, including pages opened after it starts.
 const WATCHED = [
-  /^\/rest\/v1\/(enrollments|user_progress|notes)(\/|$)/,
+  /^\/rest\/v1\/(enrollments|user_progress|notes|profiles)(\/|$)/,
   /^\/api\/enrollments(\/|$)/,
   /^\/api\/learn\/(progress|notes)(\/|$)/,
   /^\/api\/courses\/[^/]+\/(me|continue)(\/|$)/,
-  /^\/api\/profile\/courses(\/|$)/,
+  /^\/api\/profile\/(courses|me)(\/|$)/,
 ];
 
 export function watchLearningRequests(context: BrowserContext) {

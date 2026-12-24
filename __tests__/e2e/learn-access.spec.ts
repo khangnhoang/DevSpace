@@ -18,6 +18,7 @@
 //   [LA7] permission: the finish page is gated and shows the completion screen to an enrolled learner and an admin
 import type { Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../helpers/e2e-env";
+import { watchLearningRequests } from "./learning-requests";
 import { authFile } from "./accounts";
 import { expect, test } from "./fixtures";
 
@@ -228,12 +229,14 @@ test.describe("enrolled student", () => {
     page,
     serverRecords,
   }) => {
+    const seen = watchLearningRequests(page.context());
     await page.goto(`/learn/${COURSE}/finish`);
     await expect(page).toHaveURL(new RegExp(`/learn/${COURSE}/finish$`));
     await expect(
       page.getByText("Chúc mừng bạn đã hoàn thành khóa học!"),
     ).toBeVisible();
     await expect(page.getByText("Lê Minh Học Viên")).toBeVisible();
+    expect(seen()).toEqual([]);
     await expect(
       page
         .locator("div.lg\\:block")

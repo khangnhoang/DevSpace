@@ -339,3 +339,21 @@ test("[V12] note actions reject forged ownership before forwarding", async ({
   }
   expect(serverRecords.apiCalls()).toEqual([]);
 });
+test("[V13] profile action refuses identity, role and arbitrary avatar fields before forwarding", async ({
+  callAction,
+  serverRecords,
+}) => {
+  for (const forged of [
+    { id: IDS.learner },
+    { role: "admin" },
+    { avatarPath: "https://example.com/x" },
+  ]) {
+    expect(
+      await callAction("student", "app/action/profile.ts", "saveProfile", [
+        { full_name: "x", gender: null, province: null, dob: null, ...forged },
+        crypto.randomUUID(),
+      ]),
+    ).toEqual({ status: "refused", code: 400 });
+  }
+  expect(serverRecords.apiCalls()).toEqual([]);
+});

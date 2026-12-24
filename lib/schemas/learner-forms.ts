@@ -43,6 +43,7 @@ export const commentSchema = z.object({
     .refine((value) => [...value].length <= 999, COMMENT_TOO_LONG_MESSAGE),
 });
 
+export const noQuery = z.strictObject({});
 const lessonId = z.int().positive();
 export const noteQuery = z.strictObject({
   lessonId: z

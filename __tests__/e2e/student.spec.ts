@@ -647,6 +647,36 @@ test.describe("learning order, sidebar marks and continue (TM-U13)", () => {
     expect(browserRequests()).toEqual([]);
   });
 
+  // BL-P21: hosted held lesson slugs that end in a line break, listed in the sidebar but not found when opened.
+  test("[T15a] opens lessons whose stored slugs end in a line break, by the order redirect and by each link", async ({
+    page,
+  }) => {
+    const fixture = await createTwoLessonCourseFixture("\n");
+    const url = (lesson: { slug: string }) =>
+      `/learn/${fixture.slug}/${encodeURIComponent(lesson.slug)}`;
+    const content = (lesson: { content: string }) =>
+      page.getByText(lesson.content);
+
+    await page.goto(url(fixture.second));
+    await expect(page).toHaveURL(new RegExp(`${url(fixture.first)}$`));
+    await expect(content(fixture.first)).toBeVisible();
+
+    await addStudentProgress(fixture.first.id);
+    await page.reload();
+    await page.getByRole("link", { name: "Bài sau", exact: true }).click();
+    await expect(content(fixture.second)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${url(fixture.second)}$`));
+    await expect(
+      page.getByRole("link", { name: "Bài sau", exact: true }),
+      "the last lesson has no next one",
+    ).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Bài trước", exact: true }).click();
+    await expect(content(fixture.first)).toBeVisible();
+    await page.getByRole("link", { name: fixture.second.title }).click();
+    await expect(content(fixture.second)).toBeVisible();
+  });
+
   test("[T16] a completion marks the sidebar of another open tab without a reload, and progress saved elsewhere marks it when the tab regains focus", async ({
     page,
   }) => {

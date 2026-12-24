@@ -726,6 +726,12 @@ test.describe("lesson note form", () => {
       "a repeated submit writes one row",
     ).toBe(1);
     expect(await studentNotesWith(byEnter)).toBe(1);
+
+    await page.reload();
+    await expect(
+      page.getByTitle("Mở ghi chú"),
+      "the button counts the stored notes before the panel is opened",
+    ).toHaveText(`Ghi chú${await studentNoteCount()}`);
   });
 
   test("[F7a] retries a lost acknowledgement once, reconciles by ID and deletes only that note", async ({

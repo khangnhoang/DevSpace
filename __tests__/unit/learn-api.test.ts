@@ -7,6 +7,7 @@ import {
   queryValue,
   quizAnswer,
   readLearn,
+  routeParam,
   type LearnRead,
 } from "../../lib/learn-api";
 
@@ -210,5 +211,18 @@ describe("queryValue", () => {
     expect(queryValue("a.b")).toBe("a%2Eb");
     expect(queryValue("it's (a) *b*!")).toBe("it%27s%20%28a%29%20%2Ab%2A%21");
     expect(queryValue("bài học")).toBe("b%C3%A0i%20h%E1%BB%8Dc");
+  });
+});
+
+describe("routeParam", () => {
+  it("returns the stored slug of an encoded route param", () => {
+    expect(routeParam("bien%0A")).toBe("bien\n");
+    expect(routeParam("b%C3%A0i-1")).toBe("bài-1");
+    expect(routeParam("a%2523b")).toBe("a%23b");
+    expect(routeParam("bien")).toBe("bien");
+  });
+
+  it("keeps a value that is not valid encoding", () => {
+    expect(routeParam("50%")).toBe("50%");
   });
 });

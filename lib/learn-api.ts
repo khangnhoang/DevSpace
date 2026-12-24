@@ -125,6 +125,15 @@ export function queryValue(value: string): string {
   );
 }
 
+// Next passes a page's route params percent-encoded, while the API compares the stored slug.
+export function routeParam(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 // What a /learn page does with a read that did not return data. `null` means the read has data.
 export type LearnOutcome =
   { redirect: string } | { notFound: true } | { unavailable: true };

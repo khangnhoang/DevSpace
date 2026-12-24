@@ -814,7 +814,7 @@ export async function createLearningCourseFixture(exerciseCount: number) {
 // TM-U13: a free course the seed student is enrolled in, with one chapter and two lessons without exercises and no
 // progress, so the learning order allows only the first lesson. The progress of both lessons is reserved before any
 // write, and the scope deletes it with the lessons, chapter and enrollment before the course.
-export async function createTwoLessonCourseFixture() {
+export async function createTwoLessonCourseFixture(slugSuffix = "") {
   const slug = `e2e-order-${scope().tag}`;
   const course = await createFixture("courses", "name", "E2E Khóa học thứ tự", {
     slug,
@@ -839,7 +839,7 @@ export async function createTwoLessonCourseFixture() {
   );
   const lessons = [];
   for (const [index, name] of ["một", "hai"].entries()) {
-    const lessonSlug = `e2e-order-${index + 1}-${scope().tag}`;
+    const lessonSlug = `e2e-order-${index + 1}-${scope().tag}${slugSuffix}`;
     const content = `Nội dung E2E bài ${name}.`;
     const lesson = await createFixture("lessons", "title", `E2E Bài ${name}`, {
       course_id: course.id,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -120,6 +120,11 @@ function Panel({
       setIsLoadingNotes(false);
     }
   };
+  // The button shows the count before the panel opens. A failed early read stays silent: opening the panel reads again.
+  const loadCount = useEffectEvent(() => void load());
+  useEffect(() => {
+    loadCount();
+  }, []);
   const handleOpen = () => {
     setIsOpen(true);
     player?.pauseVideo();

@@ -1,4 +1,10 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi, beforeEach } from "vitest";
 import type { YouTubePlayer } from "react-youtube";
@@ -141,3 +147,26 @@ it.each(["create", "delete"])(
     expect(screen.getByLabelText("Nội dung ghi chú")).toHaveValue("");
   },
 );
+it("shows the stored count before the panel is opened, without touching the player", async () => {
+  mocks.getLessonNotes.mockResolvedValue({
+    status: "ok",
+    data: { notes: [saved, { ...saved, id: 2 }] },
+  });
+  render(view());
+  expect(await screen.findByText("2")).toBeVisible();
+  expect(screen.getByTitle("Mở ghi chú")).toHaveTextContent("2");
+  expect(screen.queryByText("memo")).toBeNull();
+  expect(player.pauseVideo).not.toHaveBeenCalled();
+});
+it("stays silent when the early read fails and reads again on opening", async () => {
+  mocks.getLessonNotes
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({ status: "ok", data: { notes: [saved] } });
+  render(view());
+  await waitFor(() => expect(mocks.getLessonNotes).toHaveBeenCalledOnce());
+  await act(async () => {});
+  expect(screen.queryByRole("alert")).toBeNull();
+  await userEvent.click(screen.getByTitle("Mở ghi chú"));
+  expect(await screen.findByText("memo")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

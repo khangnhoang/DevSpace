@@ -47,7 +47,7 @@ export default function LearnClient({
   useEffect(() => {
     if (!orderRedirect) return;
     toast.error("Bạn chưa học đến bài này, vui lòng học theo khóa học");
-    router.replace(`/learn/${course}/${orderRedirect}`);
+    router.replace(`/learn/${course}/${encodeURIComponent(orderRedirect)}`);
   }, [router, course, orderRedirect]);
 
   const onPlayerReady = (event: YouTubeEvent) => {
@@ -161,7 +161,7 @@ export default function LearnClient({
         <div className="flex flex-col md:flex-row gap-4 justify-center justify-items-center mt-10 pt-6 border-t border-gray-100">
           {prevLesson ? (
             <Link
-              href={`/learn/${course}/${prevLesson.slug}`}
+              href={`/learn/${course}/${encodeURIComponent(prevLesson.slug)}`}
               className="w-full md:w-auto border border-gray-300 text-black rounded-md p-4 hover:bg-blue-500 hover:text-white hover:border-blue-500 flex items-center gap-2 transition-colors justify-center"
             >
               <div>Bài trước</div>
@@ -182,7 +182,7 @@ export default function LearnClient({
 
           {nextLesson ? (
             <Link
-              href={`/learn/${course}/${nextLesson.slug}`}
+              href={`/learn/${course}/${encodeURIComponent(nextLesson.slug)}`}
               className="text-left border border-gray-300 text-black rounded-md p-4 hover:bg-blue-500 hover:text-white hover:border-blue-500 flex items-center gap-2 transition-colors justify-center"
             >
               <div>Bài sau</div>

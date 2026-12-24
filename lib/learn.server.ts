@@ -10,6 +10,7 @@ import {
   queryValue,
   quizAnswer,
   readLearn,
+  routeParam,
 } from "@/lib/learn-api";
 import { progressAnswer } from "@/lib/my-learning-api";
 
@@ -31,7 +32,7 @@ export async function getLesson(course: string, lesson: string) {
   return readLearn(
     () =>
       apiFetch(
-        `/api/learn/lesson?course=${queryValue(course)}&lesson=${queryValue(lesson)}`,
+        `/api/learn/lesson?course=${queryValue(course)}&lesson=${queryValue(routeParam(lesson))}`,
       ),
     lessonAnswer,
     unstable_rethrow,
@@ -43,7 +44,7 @@ export async function getQuiz(course: string, lesson: string) {
   return readLearn(
     () =>
       apiFetch(
-        `/api/learn/quiz?course=${queryValue(course)}&lesson=${queryValue(lesson)}`,
+        `/api/learn/quiz?course=${queryValue(course)}&lesson=${queryValue(routeParam(lesson))}`,
       ),
     quizAnswer,
     unstable_rethrow,

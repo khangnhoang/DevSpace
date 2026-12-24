@@ -66,7 +66,7 @@ export default async function LearnPage({
 
   // 2. Logic bài trước/sau
   const allLessons = read.data.chapters.flatMap((chapter) => chapter.lessons);
-  const currentIndex = allLessons.findIndex((i) => i.slug === slug);
+  const currentIndex = allLessons.findIndex((i) => i.id === lesson.id);
   const prevLesson = currentIndex > 0 ? allLessons[currentIndex - 1] : null;
   const nextLesson =
     currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : null;

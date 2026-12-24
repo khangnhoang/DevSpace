@@ -439,14 +439,14 @@ export default function CourseDetailClient({
     if ("error" in answer) throw new Error("continue lesson unavailable");
     const lastSlug = answer.lessonSlug;
     if (lastSlug) {
-      return `/learn/${currentCourse.slug}/${lastSlug}`;
+      return `/learn/${currentCourse.slug}/${encodeURIComponent(lastSlug)}`;
     }
     if (
       currentCourse.chapters.length > 0 &&
       currentCourse.chapters[0].lessons.length > 0
     ) {
       const firstSlug = currentCourse.chapters[0].lessons[0].slug;
-      return `/learn/${currentCourse.slug}/${firstSlug}`;
+      return `/learn/${currentCourse.slug}/${encodeURIComponent(firstSlug)}`;
     }
     return null;
   };

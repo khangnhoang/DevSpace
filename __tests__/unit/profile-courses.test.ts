@@ -9,7 +9,11 @@ import {
   pickFeaturedCourse,
 } from "@/lib/profile-courses";
 
-const course = (id: number, completed: number, total: number) => ({ id, completed, total });
+const course = (id: number, completed: number, total: number) => ({
+  id,
+  completed,
+  total,
+});
 
 describe("courseGroupOf", () => {
   it.each([
@@ -35,7 +39,10 @@ describe("courseActionLabel", () => {
 });
 
 describe("orderCoursesByActivity", () => {
-  const at = (id: number, lastActivityAt: string | null) => ({ id, lastActivityAt });
+  const at = (id: number, lastActivityAt: string | null) => ({
+    id,
+    lastActivityAt,
+  });
 
   it("puts the most recent activity first and a course without activity last", () => {
     const input = [
@@ -44,16 +51,28 @@ describe("orderCoursesByActivity", () => {
       at(3, "2026-03-01T00:00:00Z"),
       at(4, "2026-02-01T00:00:00Z"),
     ];
-    expect(orderCoursesByActivity(input).map((c) => c.id)).toEqual([3, 4, 1, 2]);
+    expect(orderCoursesByActivity(input).map((c) => c.id)).toEqual([
+      3, 4, 1, 2,
+    ]);
   });
 
   it("keeps the input order for equal times and for courses without activity", () => {
     const same = "2026-01-01T00:00:00Z";
-    expect(orderCoursesByActivity([at(5, same), at(2, same), at(9, null), at(1, null)]).map((c) => c.id)).toEqual([5, 2, 9, 1]);
+    expect(
+      orderCoursesByActivity([
+        at(5, same),
+        at(2, same),
+        at(9, null),
+        at(1, null),
+      ]).map((c) => c.id),
+    ).toEqual([5, 2, 9, 1]);
   });
 
   it("does not change its input", () => {
-    const input = [at(1, "2026-01-01T00:00:00Z"), at(2, "2026-02-01T00:00:00Z")];
+    const input = [
+      at(1, "2026-01-01T00:00:00Z"),
+      at(2, "2026-02-01T00:00:00Z"),
+    ];
     orderCoursesByActivity(input);
     expect(input.map((c) => c.id)).toEqual([1, 2]);
   });
@@ -61,7 +80,12 @@ describe("orderCoursesByActivity", () => {
 
 describe("pickFeaturedCourse", () => {
   it("picks the first unfinished course in order, skipping completed ones and courses without lessons", () => {
-    const ordered = [course(1, 2, 2), course(2, 0, 0), course(3, 1, 3), course(4, 0, 2)];
+    const ordered = [
+      course(1, 2, 2),
+      course(2, 0, 0),
+      course(3, 1, 3),
+      course(4, 0, 2),
+    ];
     expect(pickFeaturedCourse(ordered)?.id).toBe(3);
   });
 
@@ -76,7 +100,13 @@ describe("pickFeaturedCourse", () => {
 });
 
 describe("layoutCourses", () => {
-  const five = [course(1, 2, 2), course(2, 1, 3), course(3, 0, 2), course(4, 0, 0), course(5, 2, 2)];
+  const five = [
+    course(1, 2, 2),
+    course(2, 1, 3),
+    course(3, 0, 2),
+    course(4, 0, 0),
+    course(5, 2, 2),
+  ];
 
   it("shows the featured card and three rows when collapsed, and offers to expand", () => {
     const layout = layoutCourses(five, false);
@@ -86,7 +116,13 @@ describe("layoutCourses", () => {
   });
 
   it("shows four rows when nothing is unfinished", () => {
-    const done = [course(1, 2, 2), course(2, 2, 2), course(3, 0, 0), course(4, 1, 1), course(5, 1, 1)];
+    const done = [
+      course(1, 2, 2),
+      course(2, 2, 2),
+      course(3, 0, 0),
+      course(4, 1, 1),
+      course(5, 1, 1),
+    ];
     const layout = layoutCourses(done, false);
     expect(layout.featured).toBeNull();
     expect(layout.rows.map((c) => c.id)).toEqual([1, 2, 3, 4]);
@@ -99,20 +135,35 @@ describe("layoutCourses", () => {
   });
 
   it("offers no button for four courses or fewer", () => {
-    expect(layoutCourses(five.slice(0, 4), false)).toMatchObject({ canExpand: false });
+    expect(layoutCourses(five.slice(0, 4), false)).toMatchObject({
+      canExpand: false,
+    });
     expect(layoutCourses(five.slice(0, 4), false).rows).toHaveLength(3);
-    expect(layoutCourses([], false)).toEqual({ featured: null, rows: [], canExpand: false });
+    expect(layoutCourses([], false)).toEqual({
+      featured: null,
+      rows: [],
+      canExpand: false,
+    });
   });
 });
 
 describe("buildDashboardCourses", () => {
   const courses = [
-    { id: 1, name: "Free", slug: "free", image_url: "https://img.example/free.png" },
+    {
+      id: 1,
+      name: "Free",
+      slug: "free",
+      image_url: "https://img.example/free.png",
+    },
     { id: 2, name: "Paid", slug: "paid", image_url: null },
     { id: 3, name: "Empty", slug: "empty" },
     { id: 4, name: "Other", slug: "other" },
   ];
-  const lesson = (id: number, course_id: number, order: number): DashboardLesson => ({
+  const lesson = (
+    id: number,
+    course_id: number,
+    order: number,
+  ): DashboardLesson => ({
     id,
     course_id,
     slug: `l${id}`,
@@ -120,43 +171,94 @@ describe("buildDashboardCourses", () => {
     created_at: "2026-01-01T00:00:00Z",
     chapters: { order_index: 1 },
   });
-  const lessons = [lesson(1, 1, 1), lesson(2, 1, 2), lesson(3, 2, 1), lesson(4, 2, 2), lesson(5, 4, 1)];
-  const done = (...ids: number[]) => ids.map((lesson_id) => ({ lesson_id, completed_at: "2026-02-01T00:00:00Z" }));
-  const enrolled = (...ids: number[]) => ids.map((course_id) => ({ course_id, created_at: "2026-01-15T00:00:00Z" }));
+  const lessons = [
+    lesson(1, 1, 1),
+    lesson(2, 1, 2),
+    lesson(3, 2, 1),
+    lesson(4, 2, 2),
+    lesson(5, 4, 1),
+  ];
+  const done = (...ids: number[]) =>
+    ids.map((lesson_id) => ({
+      lesson_id,
+      completed_at: "2026-02-01T00:00:00Z",
+    }));
+  const enrolled = (...ids: number[]) =>
+    ids.map((course_id) => ({ course_id, created_at: "2026-01-15T00:00:00Z" }));
 
   it("lists an enrolled course with nothing done at 0% and links to its first lesson", () => {
     const [card] = buildDashboardCourses(courses, lessons, [], enrolled(1));
-    expect(card).toMatchObject({ id: 1, completed: 0, total: 2, percent: 0, isEnrolled: true, href: "/learn/free/l1" });
+    expect(card).toMatchObject({
+      id: 1,
+      completed: 0,
+      total: 2,
+      percent: 0,
+      isEnrolled: true,
+      href: "/learn/free/l1",
+    });
   });
 
   it("still lists a started course the learner is not enrolled in", () => {
     const cards = buildDashboardCourses(courses, lessons, done(5), []);
     expect(cards.map((c) => c.id)).toEqual([4]);
-    expect(cards[0]).toMatchObject({ isEnrolled: false, isStarted: true, percent: 100 });
+    expect(cards[0]).toMatchObject({
+      isEnrolled: false,
+      isStarted: true,
+      percent: 100,
+    });
   });
 
   it("lists a course once when it is both enrolled and started", () => {
-    const cards = buildDashboardCourses(courses, lessons, done(1, 3), enrolled(1, 2));
+    const cards = buildDashboardCourses(
+      courses,
+      lessons,
+      done(1, 3),
+      enrolled(1, 2),
+    );
     expect(cards.map((c) => c.id).sort()).toEqual([1, 2]);
   });
 
   it("hides a course that is neither enrolled nor started", () => {
-    expect(buildDashboardCourses(courses, lessons, done(1), enrolled(2)).map((c) => c.id).sort()).toEqual([1, 2]);
+    expect(
+      buildDashboardCourses(courses, lessons, done(1), enrolled(2))
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual([1, 2]);
     expect(buildDashboardCourses(courses, lessons, [], [])).toEqual([]);
   });
 
   it("links to the next unfinished lesson, the last lesson when done, and the course page when there is no lesson", () => {
-    const cards = buildDashboardCourses(courses, lessons, done(1, 3, 4), enrolled(1, 2, 3));
+    const cards = buildDashboardCourses(
+      courses,
+      lessons,
+      done(1, 3, 4),
+      enrolled(1, 2, 3),
+    );
     const byId = Object.fromEntries(cards.map((c) => [c.id, c.href]));
     expect(byId[1]).toBe("/learn/free/l2");
     expect(byId[2]).toBe("/learn/paid/l4");
     expect(byId[3]).toBe("/course/empty");
   });
 
+  it("encodes a stored lesson slug the URL cannot carry raw", () => {
+    const odd = [{ ...lesson(1, 1, 1), slug: "bien\n" }];
+    const [card] = buildDashboardCourses(courses, odd, [], enrolled(1));
+    expect(card.href).toBe("/learn/free/bien%0A");
+  });
+
   it("carries the course image, or null when it has none", () => {
-    const cards = buildDashboardCourses(courses, lessons, [], enrolled(1, 2, 3));
+    const cards = buildDashboardCourses(
+      courses,
+      lessons,
+      [],
+      enrolled(1, 2, 3),
+    );
     const byId = Object.fromEntries(cards.map((c) => [c.id, c.imageUrl]));
-    expect(byId).toEqual({ 1: "https://img.example/free.png", 2: null, 3: null });
+    expect(byId).toEqual({
+      1: "https://img.example/free.png",
+      2: null,
+      3: null,
+    });
   });
 
   it("orders by the latest completed_at in the course, and by the enrollment date when no lesson is done", () => {
@@ -170,7 +272,12 @@ describe("buildDashboardCourses", () => {
       { course_id: 2, created_at: "2026-01-01T00:00:00Z" },
       { course_id: 4, created_at: "2026-03-05T00:00:00Z" }, // nothing done: its enrollment date orders it
     ];
-    const cards = buildDashboardCourses(courses, lessons, progress, enrollments);
+    const cards = buildDashboardCourses(
+      courses,
+      lessons,
+      progress,
+      enrollments,
+    );
     expect(cards.map((c) => [c.id, c.lastActivityAt])).toEqual([
       [2, "2026-03-10T00:00:00Z"],
       [4, "2026-03-05T00:00:00Z"],
@@ -183,6 +290,8 @@ describe("buildDashboardCourses", () => {
       { course_id: 4, created_at: "2026-01-01T00:00:00Z" },
       { course_id: 1, created_at: "2026-01-01T00:00:00Z" },
     ];
-    expect(buildDashboardCourses(courses, lessons, [], enrollments).map((c) => c.id)).toEqual([1, 4]);
+    expect(
+      buildDashboardCourses(courses, lessons, [], enrollments).map((c) => c.id),
+    ).toEqual([1, 4]);
   });
 });

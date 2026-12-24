@@ -100,7 +100,7 @@ test.describe("enrolled student", () => {
     }
   });
 
-  test("[LA5] a render of a lesson page and of a quiz page reads the API with GET only, and the lesson page asks for the lesson, the outline and the progress once each", async ({
+  test("[LA5] a render of a lesson page and of a quiz page reads the API with GET only, and the lesson page asks for the lesson, the outline, the progress and the notes once each", async ({
     page,
     serverRecords,
   }) => {
@@ -108,15 +108,17 @@ test.describe("enrolled student", () => {
     await expect(
       page.getByText("Khai báo biến bằng let và const."),
     ).toBeVisible();
-    const lessonCalls = serverRecords
-      .apiCalls()
-      .filter((call) => call.path.startsWith("/api/learn/"));
-    expect(
-      lessonCalls
+    const lessonCalls = () =>
+      serverRecords
+        .apiCalls()
+        .filter((call) => call.path.startsWith("/api/learn/"))
         .map((call) => `${call.method} ${call.path} ${call.status}`)
-        .sort(),
-    ).toEqual([
+        .sort();
+    // The notes read follows the render, so it is awaited before the quiz page's calls are counted.
+    await expect.poll(lessonCalls).toEqual([
       "GET /api/learn/lesson 200",
+      // The count on the notes button, asked by the browser once the page is shown.
+      "GET /api/learn/notes 200",
       "GET /api/learn/outline 200",
       // TM-U13: the caller's progress, which the layout and the page share in one call.
       "GET /api/learn/progress 200",

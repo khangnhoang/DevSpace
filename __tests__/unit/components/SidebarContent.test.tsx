@@ -9,9 +9,8 @@ const { getCourseProgress } = vi.hoisted(() => ({
   getCourseProgress: vi.fn(),
 }));
 vi.mock("@/app/action/progress", () => ({ getCourseProgress }));
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/learn/c/one",
-}));
+const path = vi.hoisted(() => ({ value: "" }));
+vi.mock("next/navigation", () => ({ usePathname: () => path.value }));
 
 import { announceProgressSaved } from "@/lib/progress-events";
 
@@ -35,6 +34,7 @@ const marked = () =>
 
 beforeEach(() => {
   getCourseProgress.mockReset();
+  path.value = "/learn/c/one";
 });
 
 describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
@@ -473,4 +473,32 @@ describe("SidebarContent marks (TM-U13 AC6, AC9)", () => {
     );
     expect(marked()).toEqual(["Bài một"]);
   });
+});
+
+it("links to and highlights a lesson whose stored slug needs encoding", () => {
+  path.value = "/learn/c/one%0A/quiz";
+  render(
+    <SidebarContent
+      chapters={
+        [
+          {
+            id: 1,
+            title: "Chương 1",
+            lessons: [
+              { id: 11, title: "Bài một", slug: "one\n", has_exercise: true },
+            ],
+          },
+        ] as unknown as Chapter[]
+      }
+      courseSlug="c"
+      initialProgress={{ completedIds: [] }}
+    />,
+  );
+  expect(screen.getByText("Bài một").closest("a")).toHaveAttribute(
+    "href",
+    "/learn/c/one%0A",
+  );
+  const quiz = screen.getByText("Bài tập thực hành").closest("a")!;
+  expect(quiz).toHaveAttribute("href", "/learn/c/one%0A/quiz");
+  expect(quiz).toHaveClass("bg-purple-100");
 });

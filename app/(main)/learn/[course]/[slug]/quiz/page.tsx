@@ -67,7 +67,7 @@ export default async function QuizPage({ params }: Props) {
 
   // 4. Logic bài tiếp theo
   const allLessons = read.data.chapters.flatMap((chapter) => chapter.lessons);
-  const currentIndex = allLessons.findIndex((i) => i.slug === slug);
+  const currentIndex = allLessons.findIndex((i) => i.id === lesson.id);
   const nextLesson =
     currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : null;
   // `course` is the route param, which Next passes already encoded; the next lesson's slug is stored text, raw.

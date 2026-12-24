@@ -144,7 +144,7 @@ export default function SidebarContent({
         {chapters.map((chapter) => {
           const isActiveChapter =
             chapter.lessons?.some((l) => {
-              const lessonUrl = `/learn/${courseSlug}/${l.slug}`;
+              const lessonUrl = `/learn/${courseSlug}/${encodeURIComponent(l.slug)}`;
               return pathName.startsWith(lessonUrl);
             }) ?? false;
 
@@ -172,9 +172,9 @@ export default function SidebarContent({
               {isOpen && (
                 <div className="mt-1 ml-2 pl-2 border-l-2 border-gray-300 space-y-1 animate-in slide-in-from-top-2 duration-200">
                   {chapter.lessons?.map((lesson) => {
-                    const isActive =
-                      pathName === `/learn/${courseSlug}/${lesson.slug}`;
-                    const quizUrl = `/learn/${courseSlug}/${lesson.slug}/quiz`;
+                    const lessonUrl = `/learn/${courseSlug}/${encodeURIComponent(lesson.slug)}`;
+                    const isActive = pathName === lessonUrl;
+                    const quizUrl = `${lessonUrl}/quiz`;
                     const isQuizActive = pathName === quizUrl;
                     const isCompleted = completedIds.includes(lesson.id);
 
@@ -189,7 +189,7 @@ export default function SidebarContent({
                       <div key={lesson.id} className="flex flex-col mb-1">
                         <Link
                           onClick={onLinkClick}
-                          href={`/learn/${courseSlug}/${lesson.slug}`}
+                          href={lessonUrl}
                           className={`flex items-center justify-between px-3 py-2 rounded-md text-sm transition-all ${
                             isActive
                               ? "bg-blue-100 text-blue-700 font-semibold shadow-sm"

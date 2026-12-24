@@ -83,7 +83,12 @@ export function windowsStartTime(pid, exec = execFileSync) {
       exec(
         "powershell.exe",
         ["-NoProfile", "-NonInteractive", "-Command", script],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+        // A detached caller has no console, so Windows would open a visible window for this child.
+        {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          windowsHide: true,
+        },
       ),
     ).trim();
   } catch (error) {
@@ -174,7 +179,10 @@ export function isLive(record, startOf = processStart) {
 function killProcess(pid) {
   // No tree kill: a descendant that was not recorded is never stopped with its parent (G4).
   if (process.platform === "win32")
-    spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore" });
+    spawnSync("taskkill", ["/PID", String(pid), "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
   else {
     try {
       process.kill(pid, "SIGKILL");

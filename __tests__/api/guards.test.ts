@@ -72,11 +72,16 @@ describe("default deny (AC5)", () => {
       { method: "GET", path: "/api/health", public: true },
       { method: "GET", path: "/api/health/db", public: true },
       { method: "GET", path: "/api/learn/lesson", public: false },
+      { method: "GET", path: "/api/learn/notes", public: false },
+      { method: "POST", path: "/api/learn/notes", public: false },
+      { method: "POST", path: "/api/learn/notes/delete", public: false },
       { method: "GET", path: "/api/learn/outline", public: false },
       { method: "GET", path: "/api/learn/progress", public: false },
       { method: "POST", path: "/api/learn/progress", public: false },
       { method: "GET", path: "/api/learn/quiz", public: false },
       { method: "GET", path: "/api/profile/courses", public: false },
+      { method: "GET", path: "/api/profile/me", public: false },
+      { method: "POST", path: "/api/profile/me", public: false },
     ]);
     expect(routes.registered.sort()).toEqual([
       "GET /api/courses/:id/continue",
@@ -87,12 +92,17 @@ describe("default deny (AC5)", () => {
       "GET /api/health",
       "GET /api/health/db",
       "GET /api/learn/lesson",
+      "GET /api/learn/notes",
       "GET /api/learn/outline",
       "GET /api/learn/progress",
       "GET /api/learn/quiz",
       "GET /api/profile/courses",
+      "GET /api/profile/me",
       "POST /api/enrollments",
+      "POST /api/learn/notes",
+      "POST /api/learn/notes/delete",
       "POST /api/learn/progress",
+      "POST /api/profile/me",
     ]);
   });
 
@@ -390,10 +400,19 @@ describe("CSRF guard (AC7)", () => {
   });
 });
 
-// TM-U13: the two write routes keep the guard order of AC7. Each body names a course or lesson that does not exist, so
-// a request that reached the handler would be 404 and could write nothing.
-describe("the order of the guards on the TM-U13 write routes (TM-U13 G1)", () => {
+// Missing lessons and courses cannot produce writes.
+describe("the order of the guards on learner write routes", () => {
   const WRITES = [
+    {
+      path: "/api/learn/notes",
+      body: {
+        lessonId: 2000000000,
+        content: "test",
+        timestamp: 0,
+        requestId: crypto.randomUUID(),
+      },
+    },
+    { path: "/api/learn/notes/delete", body: { lessonId: 2000000000, id: 1 } },
     { path: "/api/enrollments", body: { courseId: 2_000_000_000 } },
     {
       path: "/api/learn/progress",
@@ -431,13 +450,14 @@ describe("the order of the guards on the TM-U13 write routes (TM-U13 G1)", () =>
       expect(await malformed.json()).toMatchObject({
         message: "Dữ liệu không hợp lệ.",
       });
-      expect((await post(path, bearer(user), valid)).status).toBe(404);
+      const refusal = path.startsWith("/api/learn/notes") ? 403 : 404;
+      expect((await post(path, bearer(user), valid)).status).toBe(refusal);
       const sameOrigin = await post(
         path,
         { ...cookie(), "sec-fetch-site": "same-origin", origin: ORIGIN },
         valid,
       );
-      expect(sameOrigin.status).toBe(404);
+      expect(sameOrigin.status).toBe(refusal);
     },
   );
 });

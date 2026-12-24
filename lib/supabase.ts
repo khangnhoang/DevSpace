@@ -11,7 +11,6 @@ import type {
   DBProfile,
   AdminCourseData,
   ExerciseData,
-  ProfileData,
 } from "@/lib/types";
 
 // 2. Khởi tạo Client
@@ -314,12 +313,16 @@ export async function deleteUser(id: string) {
 // (SE-P5). Admin callers pass no folder and keep the flat name.
 export async function uploadUserAvatar(file: File, folder?: string) {
   const baseName = `avatar_${Date.now()}_${file.name.replace(/\s/g, "_")}`;
-  const fileName = folder ? `${folder}/${baseName}` : baseName;
+  const fileName = folder
+    ? `${folder}/${baseName.replace(/[^A-Za-z0-9_.()-]/g, "_")}`
+    : baseName;
   const { error: uploadError } = await supabase.storage
     .from("avatars")
     .upload(fileName, file);
 
   if (uploadError) return null;
+  // The learner action needs the object path. Admin callers still consume the public URL.
+  if (folder) return fileName;
   const { data } = supabase.storage.from("avatars").getPublicUrl(fileName);
   return data.publicUrl;
 }
@@ -382,92 +385,6 @@ export async function editExercise(
     .from("exercises")
     .update(exerciseData)
     .eq("id", exerciseId);
-  return { error };
-}
-
-// Logic Notes
-export async function getLessonNotes(userId: string, lessonId: number) {
-  const { data, error } = await supabase
-    .from("notes")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("lesson_id", lessonId)
-    .order("timestamp", { ascending: true });
-
-  if (error) return [];
-  return data;
-}
-
-export async function createNote(
-  userId: string,
-  lessonId: number,
-  content: string,
-  timestamp: number,
-) {
-  const { data, error } = await supabase
-    .from("notes")
-    .insert({
-      user_id: userId,
-      lesson_id: lessonId,
-      content: content,
-      timestamp: Math.floor(timestamp),
-    })
-    .select()
-    .single();
-
-  if (error) return { error: error.message };
-  return { data };
-}
-
-export async function deleteNote(noteId: number) {
-  const { error } = await supabase.from("notes").delete().eq("id", noteId);
-  return { error };
-}
-
-export async function getProfile(userId: string) {
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("full_name, avatar_url, dob, province, gender")
-    .eq("id", userId)
-    .maybeSingle();
-
-  if (error) {
-    console.error("Lỗi khi lấy dữ liệu người dùng", error);
-    return;
-  }
-
-  return data as ProfileData;
-}
-
-export async function updateProfile(
-  userId: string,
-  dataUser: {
-    full_name: string | null;
-    gender: string | null;
-    dob: string | null;
-    province: string | null;
-    avatar_url: string | null;
-  },
-  newImageFile?: File | null,
-) {
-  let finalImageUrl = dataUser.avatar_url;
-  if (newImageFile) {
-    const uploadedUrl = await uploadUserAvatar(newImageFile, userId);
-    if (uploadedUrl) finalImageUrl = uploadedUrl;
-    else return { error: { message: "Lỗi upload avatar" } };
-  }
-
-  const { error } = await supabase
-    .from("profiles")
-    .update({
-      full_name: dataUser.full_name,
-      gender: dataUser.gender,
-      dob: dataUser.dob,
-      province: dataUser.province,
-      avatar_url: finalImageUrl,
-    })
-    .eq("id", userId);
-
   return { error };
 }
 

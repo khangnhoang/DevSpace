@@ -1,10 +1,10 @@
 // Test plan
-// Goal: the API login role `devspace_api` reads exactly profiles.id and profiles.role (regardless of RLS) and can do
-//   nothing else; the migration replays after a reset and its rollback restores the earlier state.
+// Goal: devspace_api has only the reviewed privileges at each migration boundary.
 // Layer: rls (a real login as the role, and catalog reads on the test stack).
 // Subject: migration 20261108143215_devspace_api (TM-U3, ADR 0008 D7) and its rollback.
-// Allowed paths: connect with the seed's local password; select id, role from profiles and see every row.
-// Denied paths: any other column or table, any write, CREATE TABLE and ALTER TABLE in public.
+// Allowed paths: login, read across RLS, and use the grants enumerated below.
+// Denied paths: unlisted reads and writes, CREATE TABLE and ALTER TABLE in public.
+//   TM-U14 adds note reads, inserts and deletes and own-profile fields (API-R4, R13, R18–R20).
 // Invariants: effective privileges read from the catalog for public, auth and storage; the rollback is replayed
 //   inside a transaction that is rolled back, so the committed state never changes. The migration touches no object it
 //   does not grant on (API-R9, API-R8) and stops on a privilege or an owned object it does not manage (API-R7, API-R10).
@@ -33,6 +33,16 @@ const homeMigration = "20261109145730_tm_u4_api_home_course_read";
 const detailMigration = "20261110101429_tm_u4_api_course_detail_reviews";
 const learnMigration = "20261128110449_tm_u5_api_learn_read";
 const progressMigration = "20261208120314_tm_u13_api_enrollment_progress";
+const notesMigration = "20261212171746_tm_u14_api_notes_profile";
+const noteInsert = [
+  "content",
+  "lesson_id",
+  "request_id",
+  "timestamp",
+  "user_id",
+];
+const profileRead = ["avatar_url", "dob", "gender", "province"];
+const profileUpdate = [...profileRead, "full_name"];
 
 const HOME_COURSE_COLUMNS = [
   "description",
@@ -167,6 +177,8 @@ const learnDown = () => readBody("rollbacks", `${learnMigration}.down.sql`);
 const progressUp = () => readBody("migrations", `${progressMigration}.sql`);
 const progressDown = () =>
   readBody("rollbacks", `${progressMigration}.down.sql`);
+const notesDown = () => readBody("rollbacks", `${notesMigration}.down.sql`);
+const notesUp = () => readBody("migrations", `${notesMigration}.sql`);
 
 async function homeColumns(owner: pg.Client) {
   return (
@@ -186,6 +198,7 @@ async function homeColumns(owner: pg.Client) {
 // checks both ends, so a rollback that stopped working or a committed state that lost the grants fails here, not in
 // a replay that would then prove something else.
 async function undoHomeGrants(owner: pg.Client) {
+  await owner.query(await notesDown());
   await owner.query(await progressDown());
   await owner.query(await learnDown());
   await owner.query(await detailDown());
@@ -271,7 +284,7 @@ describe("devspace_api role", () => {
     });
   });
 
-  it("[API-R3] is refused on another column, other tables, every write and DDL in public", async () => {
+  it("[API-R3] is refused on private columns, unrelated tables, protected writes and DDL in public", async () => {
     await asApi(async (client) => {
       await refused(client, "select email from public.profiles");
       await refused(client, "select * from public.profiles");
@@ -323,6 +336,10 @@ describe("devspace_api role", () => {
             names.map((name) => `public.${table}.${name}`),
           ),
           ...qualified(PROGRESS_SELECT, "public."),
+          ...qualified(
+            { notes: ["id", ...noteInsert], profiles: profileRead },
+            "public.",
+          ),
           "public.profiles.id",
           "public.profiles.role",
         ].sort(),
@@ -339,29 +356,34 @@ describe("devspace_api role", () => {
         [API_ROLE],
       );
       expect(columnInserts.rows.map((row) => row.column)).toEqual(
-        qualified(PROGRESS_INSERT, "public."),
+        qualified({ ...PROGRESS_INSERT, notes: noteInsert }, "public."),
       );
       const columnWrites = await owner.query(
-        `select c.relname, a.attname
+        `select c.relname, a.attname, has_column_privilege($1, c.oid, a.attnum,
+          'REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION,UPDATE WITH GRANT OPTION') as extra
          from pg_attribute a join pg_class c on c.oid = a.attrelid
          where c.relnamespace in ('public'::regnamespace, 'auth'::regnamespace, 'storage'::regnamespace)
+           and c.relkind in ('r', 'v', 'm', 'p', 'f')
            and a.attnum > 0 and not a.attisdropped
-           and has_column_privilege($1, c.oid, a.attnum, 'UPDATE,REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION')`,
+           and has_column_privilege($1, c.oid, a.attnum, 'UPDATE,REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION')
+           order by a.attname`,
         [API_ROLE],
       );
-      expect(columnWrites.rows).toEqual([]);
+      expect(columnWrites.rows).toEqual(
+        [...profileUpdate]
+          .sort()
+          .map((attname) => ({ relname: "profiles", attname, extra: false })),
+      );
 
       const tables = await owner.query(
-        `select n.nspname || '.' || c.relname as relation
+        `select n.nspname || '.' || c.relname as relation,
+                has_table_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,DELETE WITH GRANT OPTION,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') as extra
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
          where n.nspname in ('public', 'auth', 'storage') and c.relkind in ('r', 'v', 'm', 'p', 'f')
-           and has_table_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')`,
+           and has_table_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')`,
         [API_ROLE],
       );
-      expect(
-        tables.rows,
-        "a table-level privilege would exceed the column grant",
-      ).toEqual([]);
+      expect(tables.rows).toEqual([{ relation: "public.notes", extra: false }]);
 
       const sequences = await owner.query(
         `select n.nspname || '.' || c.relname as relation
@@ -824,9 +846,20 @@ describe("devspace_api role", () => {
       await owner.query("begin");
       try {
         const committed = await snapshot(owner);
+        await owner.query(await notesDown());
+        const beforeNotes = await snapshot(owner);
+        expect(differing(committed, beforeNotes)).toEqual(
+          [
+            "class notes",
+            ...qualified(
+              { notes: ["id", ...noteInsert], profiles: profileUpdate },
+              "column public.",
+            ),
+          ].sort(),
+        );
         await owner.query(await progressDown());
         const beforeProgress = await snapshot(owner);
-        expect(differing(committed, beforeProgress)).toEqual(
+        expect(differing(beforeNotes, beforeProgress)).toEqual(
           [
             ...new Set([
               ...qualified(PROGRESS_SELECT, "column public."),
@@ -879,6 +912,8 @@ describe("devspace_api role", () => {
         await owner.query(await learnUp());
         expect(differing(beforeProgress, await snapshot(owner))).toEqual([]);
         await owner.query(await progressUp());
+        expect(differing(beforeNotes, await snapshot(owner))).toEqual([]);
+        await owner.query(await notesUp());
         expect(
           differing(committed, await snapshot(owner)),
           "the migration puts back exactly what the rollback took",
@@ -1101,7 +1136,7 @@ describe("devspace_api role", () => {
         );
         await refusedHere("update public.user_progress set lesson_id = 1");
         await refusedHere("update public.notifications set is_read = true");
-        await refusedHere("update public.profiles set full_name = 'x'");
+        await refusedHere("update public.profiles set phone = 'x'");
         await refusedHere("delete from public.user_progress");
         await refusedHere("delete from public.notifications");
         await refusedHere("delete from public.enrollments");
@@ -1156,6 +1191,7 @@ describe("devspace_api role", () => {
     await withPg(async (owner) => {
       await owner.query("begin");
       try {
+        await owner.query(await notesDown());
         const selects = await columns(owner, "SELECT");
         const inserts = await columns(owner, "INSERT");
         await owner.query(await progressDown());
@@ -1174,6 +1210,154 @@ describe("devspace_api role", () => {
         await owner.query(await progressUp());
         expect(await columns(owner, "SELECT")).toEqual(selects);
         expect(await columns(owner, "INSERT")).toEqual(inserts);
+      } finally {
+        await owner.query("rollback");
+      }
+    });
+  });
+
+  it("[API-R18] [AC10] generates a note identity, deduplicates a retry, deletes only the target and updates the five profile fields", async () => {
+    await asApi(async (client) => {
+      await client.query("begin");
+      try {
+        const key = crypto.randomUUID();
+        const insert = `insert into public.notes (user_id,lesson_id,content,"timestamp",request_id)
+          values ($1,3,'api-r18',12,$2) on conflict (user_id,request_id) do nothing
+          returning id,user_id,lesson_id,content,"timestamp",request_id`;
+        const args = [IDS.student, key];
+        const first = await client.query(insert, args);
+        expect(first.rows).toEqual([
+          {
+            id: expect.stringMatching(/^[1-9]\d*$/),
+            user_id: IDS.student,
+            lesson_id: "3",
+            content: "api-r18",
+            timestamp: 12,
+            request_id: key,
+          },
+        ]);
+        expect((await client.query(insert, args)).rows).toEqual([]);
+        expect(
+          (
+            await client.query(
+              `select id,user_id,lesson_id,content,"timestamp",request_id from public.notes
+          where user_id=$1 and request_id=$2 and lesson_id=3`,
+              args,
+            )
+          ).rows,
+        ).toEqual(first.rows);
+        expect((await client.query(insert, [IDS.admin, key])).rowCount).toBe(1);
+        expect(
+          (
+            await client.query(
+              `delete from public.notes where user_id=$1 and lesson_id=3 and id=$2 returning id`,
+              [IDS.student, first.rows[0].id],
+            )
+          ).rows,
+        ).toEqual([{ id: first.rows[0].id }]);
+        expect(
+          (
+            await client.query(
+              "select user_id from public.notes where request_id=$1",
+              [key],
+            )
+          ).rows,
+        ).toEqual([{ user_id: IDS.admin }]);
+        expect(
+          (
+            await client.query(
+              `update public.profiles set full_name='api-r18', avatar_url=null, gender=null,
+          dob='2000-02-29',province=null where id=$1 returning full_name,avatar_url,gender,dob::text,province`,
+              [IDS.student],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            full_name: "api-r18",
+            avatar_url: null,
+            gender: null,
+            dob: "2000-02-29",
+            province: null,
+          },
+        ]);
+        await refused(
+          client,
+          "update public.notes set content='changed' where id=1",
+        );
+      } finally {
+        await client.query("rollback");
+      }
+    });
+  });
+
+  it("[API-R19] [AC10] preserves legacy inserts and restores pre-TM-U14 access without losing legacy rows", async () => {
+    await withPg(async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role authenticated");
+        await owner.query("select set_config('request.jwt.claims',$1,true)", [
+          JSON.stringify({ sub: IDS.student, role: "authenticated" }),
+        ]);
+        const legacy = await owner.query(
+          `insert into public.notes (user_id,lesson_id,content,"timestamp")
+          values ($1,3,'legacy',0),($1,3,'legacy',0) returning id,request_id`,
+          [IDS.student],
+        );
+        expect(legacy.rows.map((row) => row.request_id)).toEqual([null, null]);
+        await owner.query("reset role");
+        await owner.query(await notesDown());
+        expect(
+          (
+            await owner.query(`select attname from pg_attribute where attrelid='public.notes'::regclass
+          and not attisdropped and attname='request_id'`)
+          ).rows,
+        ).toEqual([]);
+        expect(
+          (
+            await owner.query(
+              `select has_table_privilege($1,'public.notes','DELETE') as del,
+          has_any_column_privilege($1,'public.notes','SELECT,INSERT,UPDATE,REFERENCES') as notes,
+          has_any_column_privilege($1,'public.profiles','UPDATE') as edit`,
+              [API_ROLE],
+            )
+          ).rows,
+        ).toEqual([{ del: false, notes: false, edit: false }]);
+        expect(
+          (
+            await owner.query(
+              `select attname from pg_attribute where attrelid='public.profiles'::regclass
+          and attnum>0 and not attisdropped and has_column_privilege($1,attrelid,attnum,'SELECT') order by 1`,
+              [API_ROLE],
+            )
+          ).rows.map((row) => row.attname),
+        ).toEqual(["full_name", "id", "role"]);
+        await owner.query(await notesUp());
+        expect(
+          (
+            await owner.query(
+              `select id,request_id from public.notes where id=any($1::bigint[]) and content='legacy' order by id`,
+              [legacy.rows.map((row) => row.id)],
+            )
+          ).rows,
+        ).toEqual(legacy.rows);
+      } finally {
+        await owner.query("rollback");
+      }
+    });
+  });
+
+  it("[API-R20] refuses the destructive inverse while a request key exists", async () => {
+    await withPg(async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query(
+          "insert into public.notes (user_id,lesson_id,content,request_id) values ($1,3,'api-r20',gen_random_uuid())",
+          [IDS.student],
+        );
+        await expect(owner.query(await notesDown())).rejects.toMatchObject({
+          code: "P0001",
+          message: "TM-U14 cannot discard note request keys",
+        });
       } finally {
         await owner.query("rollback");
       }

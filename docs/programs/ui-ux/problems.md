@@ -60,6 +60,14 @@ Charter: [README.md](README.md). Progress: [progress.md](progress.md).
 - Direction: in a UX audit (`frontend-design`, Upgrade an existing screen), pick one radius per button role, aligned with the shadcn `button` in `components/ui/`.
 - Exit condition: buttons of the same role share one shape.
 
+### UX-P8: Header search box overlaps the logo at tablet width
+
+- Status: Open (2026-12-25, found in the TM-U14 manual QA; the layout predates TM-U14).
+- Problem: at 768 px the left edge of the search box covers the end of the "DevSpace" logo text on every page with the header.
+- Evidence: seen at 768x1024 on the lesson, profile and finish pages. `app/components/Header.tsx` centers the box absolutely with `max-w-md` from the `md` breakpoint, so it reserves no room for the logo.
+- Direction: let the search box shrink between the logo and the account menu, or show it from a wider breakpoint.
+- Exit condition: the logo and the search box do not overlap at any width from 768 px up.
+
 ## Resolved
 
 One line each: ID, status, one-line outcome. Details stay in Git.

@@ -318,3 +318,42 @@ test("[V11] a malformed payment argument is refused with the generic message and
 
   expect(await paymentsOf(IDS.learner)).toEqual(before);
 });
+test("[V12] note actions reject forged ownership before forwarding", async ({
+  callAction,
+  serverRecords,
+}) => {
+  for (const [name, fields] of [
+    ["getLessonNotes", {}],
+    [
+      "createNote",
+      { content: "x", timestamp: 0, requestId: crypto.randomUUID() },
+    ],
+    ["deleteNote", { id: 1 }],
+  ] as const) {
+    expect(
+      await callAction("student", "app/action/notes.ts", name, [
+        { lessonId: 3, ...fields, userId: IDS.learner },
+        crypto.randomUUID(),
+      ]),
+    ).toEqual({ status: "refused", code: 400 });
+  }
+  expect(serverRecords.apiCalls()).toEqual([]);
+});
+test("[V13] profile action refuses identity, role and arbitrary avatar fields before forwarding", async ({
+  callAction,
+  serverRecords,
+}) => {
+  for (const forged of [
+    { id: IDS.learner },
+    { role: "admin" },
+    { avatarPath: "https://example.com/x" },
+  ]) {
+    expect(
+      await callAction("student", "app/action/profile.ts", "saveProfile", [
+        { full_name: "x", gender: null, province: null, dob: null, ...forged },
+        crypto.randomUUID(),
+      ]),
+    ).toEqual({ status: "refused", code: 400 });
+  }
+  expect(serverRecords.apiCalls()).toEqual([]);
+});

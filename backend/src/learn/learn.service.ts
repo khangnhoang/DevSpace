@@ -1,4 +1,8 @@
 import {
+  type NoteCreate,
+  type NoteRemove,
+} from "../../../lib/schemas/learner-forms";
+import {
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -42,6 +46,14 @@ export type OutlineChapter = {
   lessons: OutlineLesson[];
 };
 
+// Every statement resolves access anew, including the read after a conflicting insert.
+function accessibleLesson(actor: string, lessonId: number) {
+  return sql`select l.id from public.lessons l where l.id=${lessonId} and
+ (exists (select 1 from public.enrollments e where e.course_id=l.course_id and e.user_id=${actor})
+ or exists (select 1 from public.profiles p where p.id=${actor} and p.role='admin'))`;
+}
+
+type NoteRow = { id: number | null; content: string; timestamp: number };
 @Injectable()
 export class LearnService {
   private readonly logger = new Logger(LearnService.name);
@@ -300,6 +312,56 @@ export class LearnService {
             on conflict (user_id, lesson_id) do nothing`,
       );
       return { saved: true, hasExercise };
+    });
+  }
+
+  notesFor(actor: string, lessonId: number) {
+    return this.guarded("notes", async (db) => {
+      const { rows } = await db.execute<NoteRow>(sql`
+ select n.id::float8, n.content, coalesce(n.timestamp,0) as timestamp
+ from (${accessibleLesson(actor, lessonId)}) l
+ left join public.notes n on n.lesson_id=l.id and n.user_id=${actor}
+ order by coalesce(n.timestamp,0), n.id`);
+      if (!rows.length) throw new ForbiddenException();
+      return { notes: rows[0].id === null ? [] : rows };
+    });
+  }
+
+  createNote(actor: string, input: NoteCreate) {
+    return this.guarded("note create", async (db) => {
+      const { lessonId, content, timestamp, requestId } = input;
+      const access = accessibleLesson(actor, lessonId);
+      const created = await db.execute<NoteRow>(sql`
+ insert into public.notes(user_id,lesson_id,content,timestamp,request_id)
+ select ${actor},l.id,${content},${timestamp},${requestId} from (${access}) l
+ on conflict(user_id,request_id) do nothing returning id::float8,content,timestamp`);
+      if (created.rows.length) return created.rows[0];
+      // A competing transaction may commit after the INSERT snapshot. Read in a new statement.
+      const { rows } = await db.execute<NoteRow>(sql`
+ select n.id::float8,n.content,n.timestamp from (${access}) l
+ left join public.notes n on n.lesson_id=l.id and n.user_id=${actor} and n.request_id=${requestId}`);
+      if (!rows.length) throw new ForbiddenException();
+      const note = rows[0];
+      if (
+        note.id === null ||
+        note.content !== content ||
+        note.timestamp !== timestamp
+      )
+        throw new ConflictException();
+      return note;
+    });
+  }
+
+  deleteNote(actor: string, { lessonId, id }: NoteRemove) {
+    return this.guarded("note delete", async (db) => {
+      const { rows } = await db.execute<{ id: number | null }>(sql`
+ with allowed as (${accessibleLesson(actor, lessonId)}), removed as (
+ delete from public.notes n using allowed l
+ where n.lesson_id=l.id and n.user_id=${actor} and n.id=${id} returning n.id)
+ select removed.id::float8 from allowed left join removed on true`);
+      if (!rows.length) throw new ForbiddenException();
+      if (rows[0].id === null) throw new NotFoundException();
+      return rows[0];
     });
   }
 

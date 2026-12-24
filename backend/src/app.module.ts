@@ -1,3 +1,5 @@
+import { ProfileController } from "./profile/profile.controller";
+import { ProfileService } from "./profile/profile.service";
 import { DynamicModule, Module } from "@nestjs/common";
 import { APP_GUARD, APP_INTERCEPTOR, DiscoveryModule } from "@nestjs/core";
 import { CsrfGuard } from "./auth/csrf.guard";
@@ -30,10 +32,11 @@ export class AppModule {
         MyCoursesModule,
         ...extraModules,
       ],
-      controllers: [HealthController],
+      controllers: [HealthController, ProfileController],
       providers: [
         { provide: SERVER_ENV, useValue: env },
         DbService,
+        ProfileService,
         SessionService,
         // Guards run in the order they are registered: the CSRF guard first, so a cross-site request is 403 before
         // any session lookup (AC7), then the session guard, which denies every route that is not marked public (AC5).

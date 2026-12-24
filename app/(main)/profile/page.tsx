@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CourseRow, FeaturedCourseCard } from "./CourseCard";
 import { getMyDashboard } from "@/app/action/my-courses";
-import { supabase, getProfile, updateProfile } from "@/lib/supabase";
+import { supabase, uploadUserAvatar } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 import { User } from "@supabase/supabase-js";
 import type { DashboardCourse } from "@/lib/types";
@@ -26,9 +26,10 @@ import {
 } from "lucide-react";
 import { GENDER_OPTIONS, PROVINCES } from "@/lib/constants";
 import CustomAvatar from "@/app/components/CustomAvatar";
-import { format } from "date-fns";
+import { useSession } from "@/lib/use-session";
+import { readProfile, saveProfile } from "@/app/action/profile";
 import { formatDateTime, formatVnd } from "@/lib/format-vi";
-import { ProfileData } from "@/lib/types";
+import type { ProfileData } from "@/lib/schemas/own-profile";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { layoutCourses } from "@/lib/profile-courses";
@@ -82,7 +83,6 @@ const ProfileSkeleton = () => {
 };
 
 interface EditProfileFormData extends ProfileFormValues {
-  avatar_url: string | null;
   file: File | null;
 }
 
@@ -145,13 +145,12 @@ const EditProfileModal = ({
   };
 
   const saveProfile = async (values: ProfileFormValues) => {
-    if (savingRef.current) return;
+    if (savingRef.current || !userProfile) return;
     savingRef.current = true;
     setIsSaving(true);
     try {
       const saved = await onSave({
         ...values,
-        avatar_url: userProfile?.avatar_url || null,
         file: fileToUpload,
       });
       if (saved) onClose();
@@ -174,6 +173,7 @@ const EditProfileModal = ({
           <h3 className="font-bold text-lg text-gray-800">Cập nhật hồ sơ</h3>
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
             className="p-1 hover:bg-gray-200 rounded-full transition"
           >
@@ -181,7 +181,15 @@ const EditProfileModal = ({
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto space-y-4 custom-scrollbar">
+        {!userProfile && (
+          <p role="alert" className="p-3 text-red-700">
+            Không thể tải lại hồ sơ. Hãy đóng cửa sổ này và thử tải lại.
+          </p>
+        )}
+        <fieldset
+          disabled={isSaving || !userProfile}
+          className="min-w-0 p-6 overflow-y-auto space-y-4 custom-scrollbar"
+        >
           <div className="flex flex-col items-center gap-3">
             <div className="relative group cursor-pointer">
               <CustomAvatar
@@ -231,6 +239,14 @@ const EditProfileModal = ({
                 {...register("gender")}
               >
                 <option value="">-- Chọn --</option>
+                {userProfile?.gender &&
+                  !GENDER_OPTIONS.some(
+                    (g) => g.value === userProfile.gender,
+                  ) && (
+                    <option value={userProfile.gender}>
+                      {userProfile.gender}
+                    </option>
+                  )}
                 {GENDER_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -268,6 +284,12 @@ const EditProfileModal = ({
               {...register("province")}
             >
               <option value="">-- Chọn tỉnh thành --</option>
+              {userProfile?.province &&
+                !PROVINCES.some((p) => p === userProfile.province) && (
+                  <option value={userProfile.province}>
+                    {userProfile.province}
+                  </option>
+                )}
               {PROVINCES.map((prov) => (
                 <option key={prov} value={prov}>
                   {prov}
@@ -276,11 +298,12 @@ const EditProfileModal = ({
             </NativeSelect>
             <FieldError errors={[errors.province]} />
           </Field>
-        </div>
+        </fieldset>
 
         <div className="p-4 border-t border-gray-100 flex justify-end gap-3 bg-gray-50">
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
             className="cursor-pointer px-4 py-2 text-gray-600 font-medium hover:bg-gray-200 rounded-lg transition"
           >
@@ -288,7 +311,7 @@ const EditProfileModal = ({
           </button>
           <button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || !userProfile}
             className="cursor-pointer px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition flex items-center gap-2 disabled:opacity-70"
           >
             {isSaving ? (
@@ -329,8 +352,47 @@ const StatusBadge = ({ status }: { status: string }) => {
 
 // --- MAIN COMPONENT ---
 export default function ProfilePage() {
-  const [user, setUser] = useState<User | null>(null);
+  const session = useSession();
+  const router = useRouter();
+  const wasSignedIn = useRef(false);
+  useEffect(() => {
+    if (session) wasSignedIn.current = true;
+    if (session === null) {
+      // A sign-out from this page is intended, so only a visitor who arrived without a session sees the error.
+      if (!wasSignedIn.current) toast.error("Bạn chưa đăng nhập!");
+      router.push("/login");
+    }
+  }, [session, router]);
+  return session ? (
+    <Profile key={session.key} user={session.user} sessionKey={session.key} />
+  ) : (
+    <ProfileSkeleton />
+  );
+}
+function Profile({ user, sessionKey }: { user: User; sessionKey: string }) {
+  const active = useRef(true);
+  const [profileProblem, setProfileProblem] = useState("");
   const [userProfile, setUserProfile] = useState<ProfileData | null>(null);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const revision = useRef(0);
+  const refreshProfile = useCallback(() => {
+    const current = ++revision.current;
+    return readProfile(sessionKey)
+      .catch(() => ({ status: "unavailable" }) as const)
+      .then((answer) => {
+        if (!active.current || current !== revision.current) return;
+        if (answer.status === "ok") {
+          setUserProfile(answer.data);
+          setProfileProblem("");
+          return;
+        }
+        setUserProfile(null);
+        if (answer.status === "refused" && answer.code === 401) {
+          setIsEditOpen(false);
+          setProfileProblem("Vui lòng đăng nhập lại.");
+        } else setProfileProblem("Không thể tải hồ sơ.");
+      });
+  }, [sessionKey]);
   const [myCourses, setMyCourses] = useState<DashboardCourse[]>([]);
   // The dashboard read failed: a message, never an empty list (TM-U13 AC9).
   const [coursesFailed, setCoursesFailed] = useState(false);
@@ -345,23 +407,17 @@ export default function ProfilePage() {
 
   const [loading, setLoading] = useState(true);
   const [showAllCourses, setShowAllCourses] = useState(false);
-  const [isEditOpen, setIsEditOpen] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const router = useRouter();
-
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    void refreshProfile();
+  }, [refreshProfile]);
   useEffect(() => {
     const fetchData = async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (!session) {
-        toast.error("Bạn chưa đăng nhập!");
-        router.push("/login");
-        return;
-      }
-      setUser(session.user);
-
-      // 1. Fetch Profile & Courses
       let dashboard: Awaited<ReturnType<typeof getMyDashboard>>;
       try {
         dashboard = await getMyDashboard();
@@ -370,21 +426,19 @@ export default function ProfilePage() {
       }
       setCoursesFailed("error" in dashboard);
       setMyCourses("error" in dashboard ? [] : dashboard.courses);
-      const profileData = await getProfile(session.user.id);
-      setUserProfile(profileData || null);
 
       // 2. Fetch Payments (Lấy tất cả, sort mới nhất trước)
       const { data: payments } = await supabase
         .from("payments")
         .select("*, courses(name)")
-        .eq("user_id", session.user.id)
+        .eq("user_id", user.id)
         .order("created_at", { ascending: false });
 
       setRawTransactions(payments || []);
       setLoading(false);
     };
     fetchData();
-  }, [router, refreshKey]);
+  }, [user.id]);
 
   // --- LOGIC XỬ LÝ LỊCH SỬ GIAO DỊCH (LỌC TRÙNG & FILTER) ---
   const processedTransactions = useMemo(() => {
@@ -413,28 +467,37 @@ export default function ProfilePage() {
   const handleUpdateProfile = async (
     formData: EditProfileFormData,
   ): Promise<boolean> => {
-    if (!user) {
-      toast.error("Không tìm thấy user");
+    if (!userProfile || !active.current) return false;
+    revision.current++;
+    const { file, ...values } = formData;
+    const avatarPath = file
+      ? await uploadUserAvatar(file, user.id).catch(() => null)
+      : undefined;
+    if (!active.current) return false;
+    if (avatarPath === null) {
+      toast.error("Lỗi cập nhật: Lỗi upload avatar");
       return false;
     }
-    const { file, ...profilePayload } = formData;
-    let result;
-    try {
-      result = await updateProfile(user.id, profilePayload, file);
-    } catch (error) {
-      toast.error(
-        "Lỗi cập nhật: " +
-          (error instanceof Error ? error.message : "Không xác định"),
-      );
+    const answer = await saveProfile(
+      { ...values, ...(avatarPath ? { avatarPath } : {}) },
+      sessionKey,
+    ).catch(() => ({ status: "unavailable" }) as const);
+    if (!active.current) return false;
+    if (answer.status !== "ok") {
+      if (answer.status === "refused" && answer.code === 401) {
+        setUserProfile(null);
+        setIsEditOpen(false);
+        setProfileProblem("Vui lòng đăng nhập lại.");
+        return false;
+      }
+      toast.error("Chưa xác nhận được thay đổi. Hãy kiểm tra lại hồ sơ.");
+      await refreshProfile();
+      if (active.current) window.dispatchEvent(new Event("profile-saved"));
       return false;
     }
-
-    if (result.error) {
-      toast.error("Lỗi cập nhật: " + result.error.message);
-      return false;
-    }
+    setUserProfile(answer.data);
+    window.dispatchEvent(new Event("profile-saved"));
     toast.success("Cập nhật thành công");
-    setRefreshKey((prev) => prev + 1);
     return true;
   };
 
@@ -464,7 +527,7 @@ export default function ProfilePage() {
     {
       label: "Ngày sinh",
       value: userProfile?.dob
-        ? format(new Date(userProfile.dob), "dd/MM/yyyy")
+        ? userProfile.dob.split("-").reverse().join("/")
         : "",
     },
     { label: "Nơi ở", value: userProfile?.province || "" },
@@ -489,7 +552,20 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {profileDetails.length > 0 ? (
+          {!userProfile ? (
+            <div role="status">
+              {profileProblem ? (
+                <>
+                  {profileProblem}{" "}
+                  <button className="underline" onClick={refreshProfile}>
+                    Tải lại
+                  </button>
+                </>
+              ) : (
+                "Đang tải hồ sơ…"
+              )}
+            </div>
+          ) : profileDetails.length > 0 ? (
             <div className="w-full text-sm text-gray-600 space-y-3 border-t pt-4 border-gray-100">
               {profileDetails.map((row) => (
                 <div key={row.label} className="flex justify-between gap-4">
@@ -510,6 +586,7 @@ export default function ProfilePage() {
           )}
 
           <button
+            disabled={!userProfile}
             onClick={() => setIsEditOpen(true)}
             className="cursor-pointer w-full py-2 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-lg font-medium whitespace-nowrap transition flex items-center justify-center gap-2"
           >

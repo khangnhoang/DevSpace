@@ -228,8 +228,14 @@ test.describe("through the rewrite (AC10, AC11)", () => {
           body: "x",
         });
       }, `${E2E_API_ORIGIN}/api/e2e/mutate`);
-      await expect.poll(() => serverRecords.apiCalls().length).toBe(1);
-      expect(serverRecords.apiCalls()).toEqual([
+      const probe = () =>
+        serverRecords
+          .apiCalls()
+          .filter(
+            (call) => call.path !== "/api/profile/me" || call.method !== "GET",
+          );
+      await expect.poll(() => probe().length).toBe(1);
+      expect(probe()).toEqual([
         expect.objectContaining({
           method: "POST",
           path: "/api/e2e/mutate",

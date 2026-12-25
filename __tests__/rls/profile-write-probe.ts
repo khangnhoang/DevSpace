@@ -7,6 +7,31 @@ import { sharedRunMarker } from "../helpers/fixture-ownership";
 import { fixtureScope, IDS, withPg } from "./helpers";
 
 const migration = "20261106094309_se_u3_profile_email_integrity";
+const clientDoors = "20261225095001_tm_u14_close_notes_profile_doors";
+
+// The TM-U14 restriction and its inverse, as committed (each file holds its own transaction).
+export async function clientDoorsSql() {
+  const read = (path: string) =>
+    readFile(new URL(`../../supabase/${path}`, import.meta.url), "utf8");
+  return {
+    up: await read(`migrations/${clientDoors}.sql`),
+    down: await read(`rollbacks/${clientDoors}.down.sql`),
+  };
+}
+
+// Every direct ACL entry of notes, its columns and its identity sequence, sorted so grant order does not matter.
+export async function noteAcls(
+  client: pg.Client,
+): Promise<Record<string, string[]>> {
+  const { rows } = await client.query(`select c.relname as key,
+      array(select e::text from unnest(c.relacl) e order by e::text collate "C") as acl
+      from pg_class c where c.oid in ('public.notes'::regclass, 'public.notes_id_seq'::regclass)
+      union all
+      select 'notes.' || a.attname, array(select e::text from unnest(a.attacl) e order by e::text collate "C")
+      from pg_attribute a where a.attrelid = 'public.notes'::regclass and a.attnum > 0 and not a.attisdropped
+      and a.attacl is not null`);
+  return Object.fromEntries(rows.map((row) => [row.key, row.acl]));
+}
 
 export const profileCatalogQueries = {
   relations: `select c.relname, pg_get_userbyid(c.relowner) as owner, c.relrowsecurity, c.relforcerowsecurity,
@@ -78,6 +103,8 @@ export async function proveProfileEmailRollback() {
     new URL(`../../supabase/rollbacks/${migration}.down.sql`, import.meta.url),
     "utf8",
   );
+  // Since TM-U14 a learner's update matches no row, so the SE-U3 trigger is probed with that restriction undone.
+  const doors = await clientDoorsSql();
   const marker = sharedRunMarker();
   await fixtureScope().acquire("profiles", IDS.learner, ["email"], {
     email: "learner@devspace.test",
@@ -91,7 +118,11 @@ export async function proveProfileEmailRollback() {
         )
       ).rows,
     ).toEqual([{ db: "postgres", role: "postgres" }]);
-    const forward = await profileCatalog(client);
+    const final = {
+      profiles: await profileCatalog(client),
+      notes: await noteAcls(client),
+    };
+    let forward: Awaited<ReturnType<typeof profileCatalog>> | undefined;
     expect(
       (
         await client.query(`select p.prosecdef, p.proconfig,
@@ -109,6 +140,8 @@ export async function proveProfileEmailRollback() {
     ]);
     let originalError: unknown;
     try {
+      await client.query(doors.down);
+      forward = await profileCatalog(client);
       await clientEmailProbe(client, true);
       // Treat an ambiguous DDL response as requiring settlement too. The exact files run with their own transactions.
       await client.query(down);
@@ -162,8 +195,20 @@ export async function proveProfileEmailRollback() {
           )
         ).rows[0].present;
         if (!guard) await client.query(up);
-        expect(await profileCatalog(client)).toEqual(forward);
-        await clientEmailProbe(client, true);
+        const open = (
+          await client.query(
+            "select exists(select 1 from pg_policies where schemaname='public' and tablename='profiles' and policyname='profiles_select_self_or_admin') as present",
+          )
+        ).rows[0].present;
+        if (open) {
+          if (forward) expect(await profileCatalog(client)).toEqual(forward);
+          await clientEmailProbe(client, true);
+          await client.query(doors.up);
+        }
+        expect({
+          profiles: await profileCatalog(client),
+          notes: await noteAcls(client),
+        }).toEqual(final);
       } catch (restoration) {
         marker.mark(
           "SE-U3 M1 rollback probe could not restore/verify the forward catalog",

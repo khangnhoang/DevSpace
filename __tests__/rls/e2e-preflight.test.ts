@@ -18,7 +18,6 @@ import {
   cleanupFixtures,
   must,
   IDS,
-  learner,
   fixtureScope,
   startFixtureScope,
   finishFixtureScope,
@@ -80,7 +79,7 @@ it.each([null, ""])(
   async (fullName) => {
     await fixtureScope().acquire("profiles", IDS.learner, ["full_name"]);
     must(
-      await learner
+      await fixtures
         .from("profiles")
         .update({ full_name: fullName })
         .eq("id", IDS.learner),

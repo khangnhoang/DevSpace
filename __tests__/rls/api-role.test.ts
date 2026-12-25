@@ -34,6 +34,7 @@ const detailMigration = "20261110101429_tm_u4_api_course_detail_reviews";
 const learnMigration = "20261128110449_tm_u5_api_learn_read";
 const progressMigration = "20261208120314_tm_u13_api_enrollment_progress";
 const notesMigration = "20261212171746_tm_u14_api_notes_profile";
+const closeMigration = "20261225095001_tm_u14_close_notes_profile_doors";
 const noteInsert = [
   "content",
   "lesson_id",
@@ -179,6 +180,7 @@ const progressDown = () =>
   readBody("rollbacks", `${progressMigration}.down.sql`);
 const notesDown = () => readBody("rollbacks", `${notesMigration}.down.sql`);
 const notesUp = () => readBody("migrations", `${notesMigration}.sql`);
+const closeDown = () => readBody("rollbacks", `${closeMigration}.down.sql`);
 
 async function homeColumns(owner: pg.Client) {
   return (
@@ -1294,6 +1296,8 @@ describe("devspace_api role", () => {
     await withPg(async (owner) => {
       await owner.query("begin");
       try {
+        // The additive migration ran while clients still wrote notes directly, so the later restriction is undone first.
+        await owner.query(await closeDown());
         await owner.query("set local role authenticated");
         await owner.query("select set_config('request.jwt.claims',$1,true)", [
           JSON.stringify({ sub: IDS.student, role: "authenticated" }),

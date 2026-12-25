@@ -4,13 +4,15 @@
 //   records progress only through the API: anon and authenticated hold no privilege on user_progress, and
 //   authenticated reads only enrollments.user_id and course_id, which the exercises, reviews and comments policies
 //   need (content.test.ts C4/C5, community.test.ts R1/R2 and R26/R28 run those policies after the restriction).
+//   Since TM-U14 AC11 notes are reached only through the API too: anon and authenticated hold no privilege on notes.
 // Layer: rls (local Supabase stack, requests through the API as each actor).
 // Subject: baseline policies on enrollments, payments, notes, user_progress and notifications.
-// Allowed paths: a student reads their own enrollment pairs; a student reads and edits their own rows; an admin
+// Allowed paths: a student reads their own enrollment pairs; a student reads their own payment; an admin
 //   inserts a notification.
 // Denied paths: any direct enrollment (free, paid or for someone else); any direct read, insert or delete of
-//   progress, the caller's own included, refused with a permission error; reading another user's rows; inserting a
-//   payment or a notification as a learner; writing a note for another user; changing another user's notification.
+//   progress and any direct read, insert, update or delete of notes, the caller's own included, refused with a
+//   permission error; reading another user's rows; inserting a payment or a notification as a learner; changing
+//   another user's notification.
 // Known bugs: none.
 // Invariants: only acquired seed fields are restored; inserted IDs are cleaned through the service role.
 //   The progress-delete row uses a temporary owned row and preserves the seed identity/timestamp. The privilege rows
@@ -189,28 +191,55 @@ describe("payments", () => {
 });
 
 describe("notes, progress and notifications", () => {
-  it.each(["notes", "notifications"] as const)(
-    "[N1] a learner reads none of the student's %s",
-    async (table) => {
-      const owner = table === "notifications" ? "receiver_id" : "user_id";
+  it("[N1] a learner reads none of the student's notifications", async () => {
+    expect(
+      must(
+        await fixtures
+          .from("notifications")
+          .select("id")
+          .eq("receiver_id", IDS.student),
+      ),
+    ).toHaveLength(1);
+
+    const { data, error } = await learner
+      .from("notifications")
+      .select("id")
+      .eq("receiver_id", IDS.student);
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
+  it.each([
+    ["the student owner", student],
+    ["a learner", learner],
+    ["an admin", admin],
+    ["anon", anon],
+  ] as const)(
+    "[N1] %s's direct read of the student's note is refused (TM-U14 AC11)",
+    async (_actor, client) => {
       expect(
-        must(await fixtures.from(table).select("id").eq(owner, IDS.student)),
+        must(
+          await fixtures.from("notes").select("id").eq("user_id", IDS.student),
+        ),
       ).toHaveLength(1);
 
-      const { data, error } = await learner
-        .from(table)
+      const { error } = await client
+        .from("notes")
         .select("id")
-        .eq(owner, IDS.student);
-      expect(error).toBeNull();
-      expect(data).toEqual([]);
+        .eq("user_id", IDS.student);
+      expectDenied(error);
     },
   );
 
-  it("[N2] a learner cannot insert a note for the student", async () => {
+  it.each([
+    ["the student's direct insert of their own note", student],
+    ["a learner's forged insert for the student", learner],
+  ] as const)("[N2] %s is refused (TM-U14 AC11)", async (_case, client) => {
+    // Lesson 3 is in the student's course, so only the missing privilege can refuse the owner.
     const { error } = await ownedInsert(
       "notes",
-      { user_id: IDS.student, lesson_id: 4, content: `${MARKER} note` },
-      (ownedValues) => learner.from("notes").insert(ownedValues),
+      { user_id: IDS.student, lesson_id: 3, content: `${MARKER} note` },
+      (ownedValues) => client.from("notes").insert(ownedValues),
     );
     expectDenied(error);
     expect(
@@ -299,17 +328,38 @@ describe("notes, progress and notifications", () => {
     ).toEqual([]);
   });
 
-  it("[N3] a student updates their own note", async () => {
+  it("[N3] the student's direct update of their own note is refused (TM-U14 AC11)", async () => {
     await fixtureScope().acquire("notes", 1, ["content"], {
       content: SEED_NOTE,
     });
-    const { data, error } = await student
+    const before = must(
+      await fixtures.from("notes").select("*").eq("id", 1).single(),
+    );
+    expect(before.user_id).toBe(IDS.student);
+    const { error } = await student
       .from("notes")
       .update({ content: `${MARKER} edited` })
-      .eq("id", 1)
-      .select("content");
-    expect(error).toBeNull();
-    expect(data).toEqual([{ content: `${MARKER} edited` }]);
+      .eq("id", 1);
+    expectDenied(error);
+    expect(
+      must(await fixtures.from("notes").select("*").eq("id", 1).single()),
+    ).toEqual(before);
+  });
+
+  it("[N3] the student's direct delete of their own note is refused (TM-U14 AC11)", async () => {
+    const { id } = must(
+      await ownedInsert(
+        "notes",
+        { user_id: IDS.student, lesson_id: 3, content: `${MARKER} delete` },
+        (ownedValues) =>
+          fixtures.from("notes").insert(ownedValues).select("id").single(),
+      ),
+    );
+    const { error } = await student.from("notes").delete().eq("id", id);
+    expectDenied(error);
+    expect(
+      must(await fixtures.from("notes").select("id").eq("id", id)),
+    ).toEqual([{ id }]);
   });
 
   // TM-U13 removed the learner's own progress reset (AC13): the delete is refused and the row stays.

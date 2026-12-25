@@ -1,21 +1,28 @@
 // Test plan
-// Goal: profiles are readable only by their owner or an admin, the public card exposes no private column,
+// Goal: base profiles are readable and writable by clients only for an admin (TM-U14 AC11: a learner uses the API,
+//   own-profile.test.ts), the public card exposes no private column,
 //   and clients cannot change email/identity or raise their own role.
 // Layer: rls (local Supabase stack, requests through the API as each actor).
 // Subject: policies and grants on public.profiles and public.profile_cards, prevent_role_escalation,
 //   public.is_admin(), public.handle_new_user() (H1, H2-1a, H2-1b), and the SE-U3 client identity guard;
 //   Auth's minimum password length (BL-P11).
 //   SE-U3 also enforces validated user/admin membership and NOT NULL, including privileged writes.
-// Allowed paths: self and admin read profiles; anyone reads profile_cards; admin changes another user's role;
+// Allowed paths: an admin reads and edits profiles; anyone reads profile_cards; admin changes another user's role;
 //   permitted profile edits retain email/identity; a new sign-up becomes a plain user; an 8-character password.
-// Denied paths: anon reads profiles; a learner reads another profile, writes through profile_cards, changes
-//   their own role, or updates another profile; anon and authenticated cannot execute handle_new_user;
+// Denied paths: anon or a learner reads any base profile, the learner's own included; a learner writes through
+//   profile_cards or updates any profile, their own included (zero rows, because the policies filter it);
+//   anon and authenticated cannot execute handle_new_user;
 //   clients replace email/identity or INSERT/UPSERT profiles; a sign-up with a 7-character password.
 // Known bugs: none (legacy P28 [K3] is a denied-write regression for SE-P3).
 // Invariants: scoped fields are restored, owned Auth/profile fixtures deleted, SQL data probes rolled back,
 //   and the migration probe unconditionally restores/verifies the forward catalog or marks the run unclean.
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  CLIENT_DOOR_DRIFTS,
+  proveClientDoorsRefuse,
+  proveClientDoorsRollback,
+} from "./client-doors-probe";
 import { proveProfileEmailRollback } from "./profile-write-probe";
 import {
   proveProfileRoleConstraint,
@@ -44,6 +51,21 @@ async function profile(id: string) {
   return must(
     await fixtures.from("profiles").select("*").eq("id", id).single(),
   );
+}
+
+// A learner's direct update is filtered by the policies (TM-U14 AC11): no error and no row, with or without a read-back.
+// The caller proves the row unchanged.
+async function expectFilteredUpdate(
+  client: typeof learner,
+  id: string,
+  values: Record<string, unknown>,
+) {
+  expect(
+    (await client.from("profiles").update(values).eq("id", id)).error,
+  ).toBe(null);
+  expect(
+    await client.from("profiles").update(values).eq("id", id).select("id"),
+  ).toMatchObject({ data: [], error: null });
 }
 
 beforeEach(() => {
@@ -90,12 +112,12 @@ describe("profiles", () => {
     expect(data).toEqual([]);
   });
 
-  it("[P2] a learner reads only their own profile", async () => {
+  it("[P2] a learner reads no base profile, not even their own (TM-U14 AC11)", async () => {
     expect(must(await fixtures.from("profiles").select("id"))).toHaveLength(3);
 
     const { data, error } = await learner.from("profiles").select("id");
     expect(error).toBeNull();
-    expect(data).toEqual([{ id: IDS.learner }]);
+    expect(data).toEqual([]);
   });
 
   it("[P3] an admin reads all three seed profiles", async () => {
@@ -151,12 +173,9 @@ describe("role changes", () => {
     await fixtureScope().acquire("profiles", IDS.learner, ["role"], {
       role: "user",
     });
-    const { error } = await learner
-      .from("profiles")
-      .update({ role: "admin" })
-      .eq("id", IDS.learner);
-    expectDenied(error);
-    expect((await profile(IDS.learner)).role).toBe("user");
+    const before = await profile(IDS.learner);
+    await expectFilteredUpdate(learner, IDS.learner, { role: "admin" });
+    expect(await profile(IDS.learner)).toEqual(before);
   });
 
   it("[P8] a learner updates no rows of another user's profile", async () => {
@@ -283,10 +302,23 @@ async function disposableAccount(label: string) {
 }
 
 describe("client profile identity (SE-P3)", () => {
-  it.each([
-    ["learner", learner, IDS.learner, SEED_EMAIL],
-    ["admin", admin, IDS.admin, "admin@devspace.test"],
-  ] as const)(
+  it("[K3] a learner cannot replace email, including null and mixed-field retries", async () => {
+    await fixtureScope().acquire("profiles", IDS.learner, [
+      "email",
+      "full_name",
+    ]);
+    const before = await profile(IDS.learner);
+    expect(before.email).toBe(SEED_EMAIL);
+    for (const email of ["changed@devspace.test", null, SEED_EMAIL]) {
+      await expectFilteredUpdate(learner, IDS.learner, {
+        email,
+        full_name: "must not persist",
+      });
+      expect(await profile(IDS.learner)).toEqual(before);
+    }
+  });
+
+  it.each([["admin", admin, IDS.admin, "admin@devspace.test"]] as const)(
     "[K3] %s cannot replace email, including null and mixed-field retries",
     async (_name, actor, id, email) => {
       await fixtureScope().acquire("profiles", id, ["email", "full_name"]);
@@ -328,30 +360,29 @@ describe("client profile identity (SE-P3)", () => {
     },
   );
 
-  it.each([
-    ["learner", learner],
-    ["admin", admin],
-  ] as const)(
-    "[P14] %s can save permitted fields with unchanged email and id",
-    async (_name, actor) => {
-      const fields = ["full_name", "avatar_url", "gender", "dob", "province"];
-      await fixtureScope().acquire("profiles", IDS.learner, fields);
-      const before = await profile(IDS.learner);
-      const changes = {
-        full_name: "Allowed name",
-        avatar_url: null,
-        gender: "female",
-        dob: "2000-01-31",
-        province: "Hà Nội",
-      };
-      const { error } = await actor
-        .from("profiles")
-        .update({ ...changes, email: before.email, id: before.id })
-        .eq("id", IDS.learner);
-      expect(error).toBeNull();
-      expect(await profile(IDS.learner)).toEqual({ ...before, ...changes });
-    },
-  );
+  it("[P14] an admin saves permitted fields with unchanged email and id, and the learner owner saves none (TM-U14 AC11)", async () => {
+    const fields = ["full_name", "avatar_url", "gender", "dob", "province"];
+    await fixtureScope().acquire("profiles", IDS.learner, fields);
+    const before = await profile(IDS.learner);
+    const changes = {
+      full_name: "Allowed name",
+      avatar_url: null,
+      gender: "female",
+      dob: "2000-01-31",
+      province: "Hà Nội",
+    };
+    const values = { ...changes, email: before.email, id: before.id };
+    await expectFilteredUpdate(learner, IDS.learner, changes);
+    await expectFilteredUpdate(learner, IDS.learner, values);
+    expect(await profile(IDS.learner)).toEqual(before);
+
+    const { error } = await admin
+      .from("profiles")
+      .update(values)
+      .eq("id", IDS.learner);
+    expect(error).toBeNull();
+    expect(await profile(IDS.learner)).toEqual({ ...before, ...changes });
+  });
 
   it("[P15] an admin cannot replace another user's email with a name/avatar/role update", async () => {
     await fixtureScope().acquire("profiles", IDS.learner, [
@@ -431,24 +462,33 @@ describe("client profile identity (SE-P3)", () => {
     async (name) => {
       const source = await disposableAccount(`source-${name}`);
       const target = await disposableAccount(`target-${name}`);
-      const actor = name === "owner" ? source.client : admin;
       must(await fixtures.from("profiles").delete().eq("id", target.id));
       await fixtureScope().reserve("profiles", { id: target.id });
       const before = await profile(source.id);
-      expectDenied(
-        (
-          await actor
-            .from("profiles")
-            .update({ id: target.id, full_name: "must not persist" })
-            .eq("id", source.id)
-        ).error,
-      );
+      const values = { id: target.id, full_name: "must not persist" };
+      if (name === "owner")
+        await expectFilteredUpdate(source.client, source.id, values);
+      else
+        expectDenied(
+          (await admin.from("profiles").update(values).eq("id", source.id))
+            .error,
+        );
       expect(await profile(source.id)).toEqual(before);
       expect(
         must(await fixtures.from("profiles").select("id").eq("id", target.id)),
       ).toEqual([]);
       expect(await fixtureScope().authIds(target.email)).toEqual([target.id]);
     },
+  );
+
+  it(
+    "[P23] the TM-U14 restriction leaves one admin SELECT and one admin UPDATE policy, its rollback restores self access and note grants with the role trigger still refusing a learner, and it reapplies",
+    proveClientDoorsRollback,
+  );
+
+  it.each(CLIENT_DOOR_DRIFTS)(
+    "[P24] the TM-U14 restriction refuses %s",
+    (_name, drift, message) => proveClientDoorsRefuse(drift, message),
   );
 
   it(

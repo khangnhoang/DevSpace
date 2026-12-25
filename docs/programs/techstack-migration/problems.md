@@ -80,7 +80,7 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 
 - Status: Deferred to techstack-migration (2026-11-04, Owner decision while planning AF-U6: the edit form keeps this behavior; moved from BL-P15 on 2026-11-05, Owner decisions 1 and 2); moved from SE-P21 (security-engineering) on 2026-11-08, techstack-migration Owner decision 5.
 - Problem: the edit form of `/admin/users` lets an admin set their own role to `user`; the save succeeds and the admin pages refuse them from the next request. The last admin can demote themselves, leaving no admin.
-- Evidence: `app/admin/users/page.tsx` sends the chosen role for any user through `editUser`; the policy "Users can update own profile or Admin" allows it (`supabase/migrations/20261021000000_baseline.sql`), read at `78c80ba`. Not reproduced.
+- Evidence: `app/admin/users/page.tsx` sends the chosen role for any user through `editUser`; the policy "Users can update own profile or Admin" allows it (`supabase/migrations/20261021000000_baseline.sql`), read at `78c80ba`. TM-U14 CP3 drops that policy; "Admins can update any profile" still allows it. Not reproduced.
 - Direction: decide the rule first (block self-demotion in the form only, or keep at least one admin in the database); a database rule is Codex-gated.
 - Exit condition: the Owner's rule is enforced where the Owner chose, or the Owner drops it.
 

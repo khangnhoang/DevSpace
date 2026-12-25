@@ -25,7 +25,6 @@ import {
   IDS,
   admin,
   student,
-  learner,
   startFixtureScope,
   finishFixtureScope,
   withPg,
@@ -251,7 +250,10 @@ describe("fixture ownership persistence", () => {
       const initial = await owner.acquire("notes", 1, ["content"]);
       const manualNote = owner.label("rls-test existing manual note");
       must(
-        await student.from("notes").update({ content: manualNote }).eq("id", 1),
+        await fixtures
+          .from("notes")
+          .update({ content: manualNote })
+          .eq("id", 1),
       );
       await expect(
         failed.acquire("notes", 1, ["content"], initial),
@@ -381,24 +383,31 @@ describe("fixture ownership persistence", () => {
           await owner.acquire("profiles", IDS.learner, ["full_name"]);
           await owner.acquire("comments", commentId, ["content"]);
           await owner.acquire("notes", 1, ["content"]);
-          must(
-            await learner
-              .from("profiles")
-              .update({ full_name: owner.label("test") })
-              .eq("id", IDS.learner),
-          );
+          // The service role edits the profile and the note: a client can edit neither directly (TM-U14 AC11).
+          expect(
+            must(
+              await fixtures
+                .from("profiles")
+                .update({ full_name: owner.label("test") })
+                .eq("id", IDS.learner)
+                .select("full_name"),
+            ),
+          ).toEqual([{ full_name: owner.label("test") }]);
           must(
             await student
               .from("comments")
               .update({ content: owner.label("test") })
               .eq("id", commentId),
           );
-          must(
-            await student
-              .from("notes")
-              .update({ content: owner.label("test") })
-              .eq("id", 1),
-          );
+          expect(
+            must(
+              await fixtures
+                .from("notes")
+                .update({ content: owner.label("test") })
+                .eq("id", 1)
+                .select("content"),
+            ),
+          ).toEqual([{ content: owner.label("test") }]);
           throw failure;
         }),
       ).rejects.toBe(failure);

@@ -3,18 +3,23 @@
 //   transaction, and refuses everything else without writing (TM-U13 AC1, AC2, G1, G2; the api half of E1 to E3).
 // Layer: api (the production build as a process on the test stack, under the network guard).
 // Subject: POST /api/enrollments.
-// Data: minted users (a named learner, an unnamed one, a second learner, one for the repeat row, one per race and
-//   fault row, an admin) and
-//   owned fixture courses (free, paid, race, fault). Every row the API writes is reserved before the request (the
-//   enrollment by user and course, the notifications by actor) and removed by the scope. The race and fault rows
-//   commit a function and a trigger that fire only for their own fixture course, drop them in `finally` and read
-//   back that neither remains.
+// Data: minted users (a named learner, an unnamed one, a second learner, one for the repeat row, one per race,
+//   fault and failed-begin row, an admin) and owned fixture courses (free, paid, race, fault). Every row the API
+//   writes is reserved before the request (the enrollment by user and course, the notifications by actor) and
+//   removed by the scope. The race and fault rows commit a function and a trigger that fire only for their own fixture
+//   course, drop them in `finally` and read back that neither remains.
 // Invariants: a refused or failed request leaves no enrollment and no notification; one enrollment means one
 //   notification per admin; the user is always the session's.
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { afterAllCleanup } from "../helpers/api-timeout-note";
-import { apiTestEnv, startApi, type RunningApi } from "../helpers/api-process";
+import {
+  apiTestEnv,
+  startApi,
+  startApiThroughProxy,
+  type RunningApi,
+} from "../helpers/api-process";
+import { POOL_MAX } from "../../backend/src/db/pool";
 import {
   apiSessions,
   bearer,
@@ -32,6 +37,7 @@ let other: MintedSession;
 let repeater: MintedSession;
 let racer: MintedSession;
 let faulted: MintedSession;
+let beginner: MintedSession;
 let admin: MintedSession;
 const course: Record<
   "free" | "paid" | "race" | "fault",
@@ -46,6 +52,7 @@ beforeAll(async () => {
   repeater = await sessions.mint("enroll-repeat");
   racer = await sessions.mint("enroll-racer");
   faulted = await sessions.mint("enroll-fault");
+  beginner = await sessions.mint("enroll-begin");
   admin = await sessions.mint("enroll-admin");
 
   await scope.acquire("profiles", admin.userId, ["role"], { role: "user" });
@@ -84,7 +91,15 @@ beforeAll(async () => {
 
   // Every row a request below may write, reserved before it is sent: one notification per admin and actor.
   const admins = await adminIds();
-  for (const user of [named, unnamed, other, repeater, racer, faulted]) {
+  for (const user of [
+    named,
+    unnamed,
+    other,
+    repeater,
+    racer,
+    faulted,
+    beginner,
+  ]) {
     for (const receiver of admins)
       await scope.reserve("notifications", {
         actor_id: user.userId,
@@ -119,8 +134,13 @@ function must<T>(result: { data: T; error: { message: string } | null }): T {
   return result.data;
 }
 
-const enroll = (session: MintedSession | null, body: unknown, raw?: string) =>
-  fetch(`${api.url}/api/enrollments`, {
+const enroll = (
+  session: MintedSession | null,
+  body: unknown,
+  raw?: string,
+  target = api.url,
+) =>
+  fetch(`${target}/api/enrollments`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -360,6 +380,8 @@ describe("one transaction and repeat safety (AC2, G2)", () => {
       async () => {
         const response = await enroll(faulted, { courseId: course.fault.id });
         expect(response.status).toBe(503);
+        // The trigger's own code, which Drizzle keeps on the error's cause.
+        expect(api.output()).toContain("enrollment write failed (P0001)");
         expect(await response.text()).not.toMatch(/tm-u13|notification|P0001/);
         expect(await enrollmentsOf(faulted.userId)).toEqual([]);
         expect(await notificationsBy(faulted.userId)).toEqual([]);
@@ -433,5 +455,30 @@ describe("one transaction and repeat safety (AC2, G2)", () => {
     expect(await notificationsBy(racer.userId)).toHaveLength(
       (await adminIds()).length,
     );
+  });
+
+  it("[AC2] enrollments whose connection ends as their transaction begins, more of them than the pool holds, leave the API serving", async () => {
+    const proxied = await startApiThroughProxy(stack);
+    const request = () =>
+      enroll(
+        beginner,
+        { courseId: course.race.id },
+        undefined,
+        proxied.api.url,
+      );
+    try {
+      const before = await writtenBy(beginner);
+      proxied.proxy.cutOn = /^begin/i;
+      for (let n = 0; n <= POOL_MAX; n++)
+        expect((await request()).status).toBe(503);
+      const begins = proxied.proxy.statements.filter((s) => /^begin/i.test(s));
+      expect(begins, "every failure was at `begin`").toHaveLength(POOL_MAX + 1);
+      expect(await writtenBy(beginner)).toEqual(before);
+
+      proxied.proxy.cutOn = null;
+      expect((await request()).status).toBe(201);
+    } finally {
+      await proxied.stop();
+    }
   });
 });

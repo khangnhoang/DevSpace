@@ -12,7 +12,13 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { afterAllCleanup } from "../helpers/api-timeout-note";
-import { apiTestEnv, startApi, type RunningApi } from "../helpers/api-process";
+import {
+  apiTestEnv,
+  startApi,
+  startApiThroughProxy,
+  type RunningApi,
+} from "../helpers/api-process";
+import { POOL_MAX } from "../../backend/src/db/pool";
 import {
   apiSessions,
   bearer,
@@ -620,11 +626,50 @@ describe("grading that has to wait (AC2, AC4, G2)", () => {
       });
       await release();
     });
+    // The first error, not the one of the rollback that failed after it.
+    expect(api.output()).toContain("quiz answer read failed (57P01)");
     await expectNothingStored(lesson);
     expect(await graded(learner, lesson.questions[0], "a")).toEqual({
       correct: true,
       completed: true,
     });
+  });
+
+  it("[AC2] gradings whose connection ends as their transaction begins, more of them than the pool holds, leave the API serving", async () => {
+    const lesson = await addLesson("begin", ["a"]);
+    const proxied = await startApiThroughProxy(stack);
+    const body = { exerciseId: lesson.questions[0], answer: "a" };
+    const grade = () => send(body, bearer(learner), proxied.api.url);
+    try {
+      proxied.proxy.cutOn = /^begin/i;
+      for (let n = 0; n <= POOL_MAX; n++)
+        expect((await grade()).status).toBe(503);
+      const begins = proxied.proxy.statements.filter((s) => /^begin/i.test(s));
+      expect(begins, "every failure was at `begin`").toHaveLength(POOL_MAX + 1);
+      await expectNothingStored(lesson);
+
+      proxied.proxy.cutOn = null;
+      const response = await grade();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ correct: true, completed: true });
+    } finally {
+      await proxied.stop();
+    }
+  });
+
+  it("[AC2] a refusal whose rollback fails keeps its status, and its connection does not serve the next grading", async () => {
+    const lesson = await addLesson("rollback", ["a"]);
+    const proxied = await startApiThroughProxy(stack);
+    const grade = (exerciseId: number) =>
+      send({ exerciseId, answer: "a" }, bearer(learner), proxied.api.url);
+    try {
+      proxied.proxy.misspell = "rollback";
+      expect((await grade(2_000_000_000)).status).toBe(404);
+      proxied.proxy.misspell = null;
+      expect((await grade(lesson.questions[0])).status).toBe(200);
+    } finally {
+      await proxied.stop();
+    }
   });
 });
 

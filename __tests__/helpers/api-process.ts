@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { apiDatabaseUrl } from "./api-role";
 import { recordsSince, type GuardRecord } from "./e2e-server";
+import { startCountingProxy } from "./tcp-counting-proxy";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const GUARD = join(root, "__tests__", "e2e", "server-guard.cjs");
@@ -33,6 +34,32 @@ export function apiTestEnv(
     RAILWAY_GIT_COMMIT_SHA: "api-test",
     ...overrides,
   };
+}
+
+// The API with a loopback proxy between it and the database, so a test can cut a connection at a chosen statement.
+export async function startApiThroughProxy(stack: ApiStack) {
+  const url = new URL(apiDatabaseUrl(stack.dbUrl));
+  const proxy = await startCountingProxy({
+    host: url.hostname,
+    port: Number(url.port),
+  });
+  url.port = String(proxy.port);
+  try {
+    const api = await startApi(
+      apiTestEnv(stack, { DATABASE_URL: url.toString() }),
+    );
+    return {
+      api,
+      proxy,
+      stop: async () => {
+        await api.stop();
+        await proxy.close();
+      },
+    };
+  } catch (error) {
+    await proxy.close();
+    throw error;
+  }
 }
 
 export async function freePort(): Promise<number> {

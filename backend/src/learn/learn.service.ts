@@ -12,6 +12,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { and, asc, eq, or, sql } from "drizzle-orm";
+import { databaseError } from "../db/database-error";
 import type { Db } from "../db/db.service";
 import { DbService } from "../db/db.service";
 import {
@@ -53,12 +54,6 @@ function accessibleLesson(actor: string, lessonId: number) {
   return sql`select l.id from public.lessons l where l.id=${lessonId} and
  (exists (select 1 from public.enrollments e where e.course_id=l.course_id and e.user_id=${actor})
  or exists (select 1 from public.profiles p where p.id=${actor} and p.role='admin'))`;
-}
-
-// The PostgreSQL error behind a failed query: Drizzle wraps the driver's error and keeps it on `cause`.
-function databaseError(error: unknown): { code?: string; constraint?: string } {
-  const { cause } = error as { cause?: unknown };
-  return (cause ?? error) as { code?: string; constraint?: string };
 }
 
 type NoteRow = { id: number | null; content: string; timestamp: number };
@@ -283,8 +278,8 @@ export class LearnService {
   // and, when it solves the lesson's last question, the completion recorded. The answer says whether it is right and
   // whether the caller's completion exists; the key and the row never leave this function (G1, G3).
   async gradeAnswer(userId: string, exerciseId: number, answer: string) {
-    return this.guarded("quiz answer", (db) =>
-      db.transaction(
+    return this.guarded("quiz answer", () =>
+      this.db.transaction(
         async (tx) => {
           const question = await tx.execute<{
             lessonId: string;

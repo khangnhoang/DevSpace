@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { eq, sql } from "drizzle-orm";
+import { databaseError } from "../db/database-error";
 import { DbService } from "../db/db.service";
 import { courses, profiles } from "../db/schema";
 
@@ -25,9 +26,8 @@ export class EnrollmentsService {
   // insert conflicts on (user_id, course_id), which two unique constraints cover, so a repeat or a competing request
   // inserts nothing, notifies nobody and answers 409, as the 23505 of the old insert did.
   async enroll(userId: string, courseId: number): Promise<{ slug: string }> {
-    const db = await this.db.connection();
     try {
-      return await db.transaction(async (tx) => {
+      return await this.db.transaction(async (tx) => {
         const [course] = await tx
           .select({
             name: courses.name,
@@ -81,7 +81,7 @@ export class EnrollmentsService {
       if (error instanceof HttpException) throw error;
       // The code alone: never a row, a name or the query.
       this.logger.error(
-        `enrollment write failed (${(error as { code?: string }).code ?? "no code"})`,
+        `enrollment write failed (${databaseError(error).code ?? "no code"})`,
       );
       throw new ServiceUnavailableException();
     }

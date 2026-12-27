@@ -4,8 +4,9 @@
 // component test could cover. "client-only -> <file>" is a QE-F8 move candidate under __tests__/unit/components/.
 // The audit changes no row, assertion or timeout.
 //   [T1] permission: an enrolled student reads the lesson (server gate)
-//   [T2] permission: exercises are readable by an enrolled student (RLS)
-//   [T3] client-only -> Quiz.test.tsx (wrong and right answer feedback)
+//   [T2] permission: an enrolled student sees the quiz, and the page holds no answer key or explanation (TM-U15 AC1)
+//   [T3] persistence: a completed lesson's quiz shows its completed state, and its redo is graded by the server (TM-U15
+//       AC6)
 //   [T4] persistence: the comment is soft-deleted (cancel paths client-only)
 //   [T5] layout: keyboard flow, 375px, stacking and dark scheme of the dialog
 //   [T6] layout: Radix select, dark scheme and phone alignment (the filter logic is client-only ->
@@ -16,7 +17,8 @@
 //   [T9] layout: no sideways scroll at 375px
 //   [T10] layout: the name and the edit button do not wrap at 768px
 //   [T12] persistence, redirect: the complete button sends the student to the quiz and saves nothing
-//   [T13] persistence: a full quiz saves the progress
+//   [T13] persistence: the server grades and stores each answer, a return resumes, and the last one saves the progress
+//       and marks the sidebar of both tabs (TM-U15 AC2 to AC6, AC8, AC9)
 //   [T14] persistence, redirect: the last lesson is saved and the finish page opens
 //   TM-U13 (enrollment and progress through the API; T7 and T12 to T14 also assert AC10: no browser request to
 //   either table or to a TM-U13 route and no socket):
@@ -26,7 +28,8 @@
 //       marks it when the tab regains focus (AC6)
 //   [T17] persistence, redirect: "Tiếp tục học" reads the destination when pressed (AC7)
 //   [T18] failure: a failed lesson completion shows its toast, stays on the lesson and saves nothing (AC9)
-//   [T19] failure: a failed quiz completion keeps the last question, and a second press saves and moves on (AC9)
+//   [T19] failure: a failed grading shows neither right nor wrong and keeps the choice, and a second press is graded
+//       (TM-U15 AC7)
 //   [T20] failure: a failed dashboard read shows the message instead of an empty list (AC9)
 //   [T21] failure: a failed continue read shows the course page's retry state (AC9)
 //   [T22] persistence, layout: at 375px the mobile menu opened after a completion in another tab shows its mark (AC6)
@@ -55,7 +58,9 @@ import {
   createLearningCourseFixture,
   createTwoLessonCourseFixture,
   createStudentCourseFixtures,
+  reserveStudentQuizAnswers,
   studentProgressOf,
+  studentQuizAnswersOf,
 } from "./service-role";
 
 // The student is enrolled in the paid course with an approved payment.
@@ -79,20 +84,46 @@ test("[T1] reads a lesson of the course they are enrolled in", async ({
   ).toBeVisible();
 });
 
-test("[T2] sees the first question of the lesson quiz", async ({ page }) => {
-  await page.goto("/learn/javascript-can-ban/bien-va-kieu-du-lieu/quiz");
-  await expect(page.getByText("Câu 1 / 2")).toBeVisible();
-  await expect(
-    page.getByText("Từ khóa nào khai báo biến có thể gán lại?"),
-  ).toBeVisible();
-});
-
-// Stops before the last question, so no progress is saved.
-test("[T3] is told a wrong quiz answer is wrong and the right one is right", async ({
+test("[T2] sees the first question of a lesson quiz, and neither the page nor its client payload holds an answer key or an explanation", async ({
   page,
 }) => {
-  await page.goto("/learn/javascript-can-ban/bien-va-kieu-du-lieu/quiz");
+  const fixture = await createLearningCourseFixture(2);
+  const url = `/learn/${fixture.slug}/${fixture.lessonSlug}/quiz`;
+  const html = await (await page.goto(url))!.text();
+  await expect(page.getByText("Câu 1 / 2")).toBeVisible();
+  await expect(page.getByText(fixture.questions[0].question)).toBeVisible();
 
+  // What a client navigation to the page receives.
+  const payload = await (
+    await page.request.get(url, { headers: { RSC: "1" } })
+  ).text();
+  for (const [name, body] of Object.entries({ html, payload })) {
+    for (const question of fixture.questions) {
+      expect(body, `${name} holds the question`).toContain(question.question);
+      expect(body, `${name} holds the options`).toContain(question.options[3]);
+      expect(body, `${name} leaks an explanation`).not.toContain(
+        question.explanation,
+      );
+    }
+    expect(body, `${name} names an answer key`).not.toMatch(
+      /correct_?answer|explanation/i,
+    );
+  }
+});
+
+// The student completed this lesson in the seed, before any answer was stored.
+test("[T3] sees the completed state of a finished lesson's quiz, and in its redo is told a wrong answer is wrong and the right one is right", async ({
+  page,
+}) => {
+  await reserveStudentQuizAnswers([1]);
+  await page.goto("/learn/javascript-can-ban/bien-va-kieu-du-lieu/quiz");
+  await expect(page.getByText("Xuất sắc!")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Bài tiếp theo" }),
+  ).toHaveAttribute("href", "/learn/javascript-can-ban/ham-va-vong-lap");
+
+  await page.getByRole("button", { name: "Làm lại" }).click();
+  await expect(page.getByText("Câu 1 / 2")).toBeVisible();
   await page.getByText("fixed", { exact: true }).click();
   await page.getByRole("button", { name: "Kiểm tra" }).click();
   await expect(page.getByText("Sai rồi, thử lại nhé")).toBeVisible();
@@ -101,6 +132,9 @@ test("[T3] is told a wrong quiz answer is wrong and the right one is right", asy
   await page.getByText("let", { exact: true }).click();
   await page.getByRole("button", { name: "Kiểm tra" }).click();
   await expect(page.getByText("Chính xác!")).toBeVisible();
+  expect(await studentQuizAnswersOf([1])).toMatchObject([
+    { exercise_id: 1, last_answer: "a", attempts: 2 },
+  ]);
 });
 
 // The confirm dialog of the comment delete (app/components/ConfirmDialog.tsx, learner tone). The row deletes its own
@@ -479,7 +513,7 @@ test("[T10] at 768px the name and the edit button do not wrap", async ({
   );
 });
 
-// M5 / M5b: the lesson complete button and the quiz save progress through the browser client. Each row uses its own
+// M5 / M5b: the lesson complete button and the quiz save progress through the API. Each row uses its own
 // course fixture with one lesson, so the progress it causes (or does not) is the only progress of that lesson.
 test.describe("lesson completion", () => {
   const COMPLETE = /Đến bài sau/;
@@ -504,37 +538,95 @@ test.describe("lesson completion", () => {
     expect(browserRequests()).toEqual([]);
   });
 
-  test("[T13] answering every question of a lesson quiz shows the completion screen without the answer buttons and saves the progress", async ({
+  test("[T13] a quiz is graded and stored answer by answer, resumes at the unsolved question after a reload, completes with the last right answer and marks the lesson in both open tabs, and a redo keeps the completion", async ({
     page,
   }) => {
     const fixture = await createLearningCourseFixture(2);
+    const [first, second] = fixture.questions;
+    const ids = [first.id, second.id];
+    const lessonUrl = `/learn/${fixture.slug}/${fixture.lessonSlug}`;
     const browserRequests = watchLearningRequests(page.context());
-    await page.goto(`/learn/${fixture.slug}/${fixture.lessonSlug}/quiz`);
+    const pick = async (question: typeof first, option: number) => {
+      await page.getByText(question.options[option], { exact: true }).click();
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (candidate) => candidate.request().method() === "POST",
+        ),
+        page.getByRole("button", { name: "Kiểm tra" }).click(),
+      ]);
+      // Not even the answer to a wrong try tells the key or the explanation (AC1).
+      const body = await response.text();
+      expect(body).not.toContain(question.explanation);
+      expect(body).not.toMatch(/correct_?answer/i);
+    };
+    const marks = (target: Page) =>
+      target
+        .locator("div.lg\\:block")
+        .first()
+        .locator(`a[href="${lessonUrl}"] svg.lucide-check`);
 
-    for (const [index, question] of fixture.questions.entries()) {
-      const last = index === fixture.questions.length - 1;
-      await expect(
-        page.getByText(`Câu ${index + 1} / ${fixture.questions.length}`),
-      ).toBeVisible();
-      await expect(page.getByText(question.question)).toBeVisible();
-      await page
-        .getByText(question.options[question.correct], { exact: true })
-        .click();
-      await page.getByRole("button", { name: "Kiểm tra" }).click();
-      // The next-step button only exists after a correct answer.
-      await page
-        .getByRole("button", {
-          name: last ? "Hoàn thành bài học" : "Câu tiếp theo",
-        })
-        .click();
-    }
+    const other = await page.context().newPage();
+    await other.goto(lessonUrl);
+    await page.goto(`${lessonUrl}/quiz`);
+    await pick(first, (first.correct + 1) % 4);
+    await expect(page.getByText("Sai rồi, thử lại nhé")).toBeVisible();
+    await page.getByRole("button", { name: "Làm lại" }).click();
+    await pick(first, first.correct);
+    await page.getByRole("button", { name: "Câu tiếp theo" }).click();
+    await expect(page.getByText("Câu 2 / 2")).toBeVisible();
+    expect(await studentProgressOf(fixture.lessonId)).toBe(0);
 
+    await page.reload();
+    await expect(page.getByText("Câu 2 / 2")).toBeVisible();
+    await expect(page.getByText(second.question)).toBeVisible();
+    await expect(marks(page)).toHaveCount(0);
+    await pick(second, second.correct);
+    const finish = page.getByRole("button", { name: "Hoàn thành bài học" });
+    await expect(finish).toBeVisible();
+    // The completion comes from the grading, before the button is pressed.
+    expect(await studentProgressOf(fixture.lessonId)).toBe(1);
+    await expect(marks(page)).toHaveCount(1);
+    await expect(marks(other)).toHaveCount(1);
+    const stored = await studentQuizAnswersOf(ids);
+    expect(stored).toEqual([
+      {
+        exercise_id: first.id,
+        last_answer: "abcd"[first.correct],
+        attempts: 2,
+        solved_at: expect.any(String),
+      },
+      {
+        exercise_id: second.id,
+        last_answer: "abcd"[second.correct],
+        attempts: 1,
+        solved_at: expect.any(String),
+      },
+    ]);
+
+    await finish.click();
     await expect(page.getByText("Xuất sắc!")).toBeVisible();
     await expect(page.getByRole("button", { name: "Kiểm tra" })).toHaveCount(0);
-    await expect(
-      page.getByText(fixture.questions.at(-1)!.options[0], { exact: true }),
-    ).toHaveCount(0);
-    await expect.poll(() => studentProgressOf(fixture.lessonId)).toBe(1);
+    // The only lesson of the course has no next one, so the timer leads home.
+    await page.waitForURL(new URL("/", E2E_ORIGIN).href);
+
+    await page.goto(`${lessonUrl}/quiz`);
+    await expect(page.getByText("Xuất sắc!")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Bài tiếp theo" })).toHaveCount(
+      0,
+    );
+    await page.getByRole("button", { name: "Làm lại" }).click();
+    await expect(page.getByText("Câu 1 / 2")).toBeVisible();
+    await pick(first, (first.correct + 1) % 4);
+    await expect(page.getByText("Sai rồi, thử lại nhé")).toBeVisible();
+    expect(await studentQuizAnswersOf(ids)).toEqual([
+      {
+        ...stored[0],
+        last_answer: "abcd"[(first.correct + 1) % 4],
+        attempts: 3,
+      },
+      stored[1],
+    ]);
+    expect(await studentProgressOf(fixture.lessonId)).toBe(1);
     expect(browserRequests()).toEqual([]);
   });
 
@@ -577,33 +669,38 @@ test.describe("lesson completion", () => {
     });
   }
 
-  test("[T19] a failed quiz completion keeps the last question and its button, and a second press saves and shows the completion", async ({
-    page,
-  }) => {
-    const fixture = await createLearningCourseFixture(1);
-    const quizUrl = `/learn/${fixture.slug}/${fixture.lessonSlug}/quiz`;
-    await fault(page, "progress-write.500");
-    await page.goto(quizUrl);
-    const [question] = fixture.questions;
-    await page
-      .getByText(question.options[question.correct], { exact: true })
-      .click();
-    await page.getByRole("button", { name: "Kiểm tra" }).click();
-    const finish = page.getByRole("button", { name: "Hoàn thành bài học" });
-    await finish.click();
+  for (const kind of ["500", "malformed"]) {
+    test(`[T19] a quiz answer whose grading is answered by ${kind === "500" ? "an API 500" : "a malformed 200"} shows the error, neither right nor wrong, keeps the question and the choice, and a second press is graded`, async ({
+      page,
+    }) => {
+      const fixture = await createLearningCourseFixture(1);
+      const quizUrl = `/learn/${fixture.slug}/${fixture.lessonSlug}/quiz`;
+      await fault(page, `quiz-answer.${kind}`);
+      await page.goto(quizUrl);
+      const [question] = fixture.questions;
+      await page
+        .getByText(question.options[question.correct], { exact: true })
+        .click();
+      const check = page.getByRole("button", { name: "Kiểm tra" });
+      await check.click();
 
-    await expect(page.getByText("Có lỗi khi lưu tiến độ")).toBeVisible();
-    await expect(page.getByText("Xuất sắc!")).toHaveCount(0);
-    await expect(page.getByText(question.question)).toBeVisible();
-    await expect(finish).toBeEnabled();
-    await expect(page).toHaveURL(new RegExp(`${quizUrl}$`));
-    expect(await studentProgressOf(fixture.lessonId)).toBe(0);
+      await expect(
+        page.getByText("Không thể chấm câu trả lời. Vui lòng thử lại."),
+      ).toBeVisible();
+      await expect(page.getByText(/Chính xác!|Sai rồi/)).toHaveCount(0);
+      await expect(page.getByText(question.question)).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`${quizUrl}$`));
+      expect(await studentQuizAnswersOf([question.id])).toEqual([]);
+      expect(await studentProgressOf(fixture.lessonId)).toBe(0);
 
-    await page.context().clearCookies({ name: "e2e-learn-fault" });
-    await finish.click();
-    await expect(page.getByText("Xuất sắc!")).toBeVisible();
-    await expect.poll(() => studentProgressOf(fixture.lessonId)).toBe(1);
-  });
+      await page.context().clearCookies({ name: "e2e-learn-fault" });
+      // The choice is still there: the button works without picking it again.
+      await check.click();
+      await page.getByRole("button", { name: "Hoàn thành bài học" }).click();
+      await expect(page.getByText("Xuất sắc!")).toBeVisible();
+      expect(await studentProgressOf(fixture.lessonId)).toBe(1);
+    });
+  }
 });
 
 // TM-U13: each row owns a two-lesson course the student is enrolled in with no progress, so the learning order

@@ -12,7 +12,8 @@
 //   [LA2] permission: an admin who is not enrolled opens a lesson the learning-order check would turn a student away from
 //   [LA3] permission, redirect: a visitor and a learner not enrolled are sent away from the lesson, quiz and finish pages
 //   [LA4] permission: an unknown course or a lesson outside the course shows the not-found lesson screen
-//   [LA5] request record: a render of a lesson and of a quiz reads through /api/learn and makes no non-GET call
+//   [LA5] request record: a render of a lesson and of a quiz reads through /api/learn and makes no non-GET call, and
+//       the browser asks neither the API nor PostgREST for the quiz (TM-U15 AC9)
 //   [LA6] failure: an API 5xx or a malformed 200 shows the message and no redirect, and a failed outline leaves the page;
 //       a failed progress read shows the message and the outline without marks (TM-U13 AC9)
 //   [LA7] permission: the finish page is gated and shows the completion screen to an enrolled learner and an admin
@@ -125,8 +126,10 @@ test.describe("enrolled student", () => {
     ]);
 
     const before = serverRecords.apiCalls().length;
+    const seen = watchLearningRequests(page.context());
     await page.goto(`${LESSON_URL}/quiz`);
-    await expect(page.getByText("Bài tập thực hành").first()).toBeVisible();
+    // The seed student completed this lesson, so its quiz opens in the completed state.
+    await expect(page.getByText("Xuất sắc!")).toBeVisible();
     const quizCalls = serverRecords
       .apiCalls()
       .slice(before)
@@ -144,6 +147,7 @@ test.describe("enrolled student", () => {
       serverRecords.apiCalls().filter((call) => call.method !== "GET"),
       "a render writes nothing through the API",
     ).toEqual([]);
+    expect(seen()).toEqual([]);
   });
 
   test("[LA6] an API 500 on the lesson read shows the message, no lesson content and no redirect", async ({
@@ -279,7 +283,11 @@ test.describe("admin who is not enrolled", () => {
     page,
   }) => {
     await page.goto(`${LESSON_URL}/quiz`);
-    await expect(page.getByText("Bài tập thực hành").first()).toBeVisible();
+    // The admin has no completion, so the quiz starts at its first question.
+    await expect(page.getByText("Câu 1 / 2")).toBeVisible();
+    await expect(
+      page.getByText("Từ khóa nào khai báo biến có thể gán lại?"),
+    ).toBeVisible();
     await page.goto(`/learn/${COURSE}/finish`);
     await expect(
       page.getByText("Chúc mừng bạn đã hoàn thành khóa học!"),

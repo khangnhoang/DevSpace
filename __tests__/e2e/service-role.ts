@@ -782,13 +782,20 @@ export async function createLearningCourseFixture(exerciseCount: number) {
       content: "E2E fixture",
     },
   );
-  const questions: { question: string; options: string[]; correct: number }[] =
-    [];
+  const questions: {
+    id: number;
+    question: string;
+    options: string[];
+    correct: number;
+    explanation: string;
+  }[] = [];
   for (let n = 1; n <= exerciseCount; n++) {
     const options = ["a", "b", "c", "d"].map(
       (letter) => `Lựa chọn ${n}${letter}`,
     );
     const correct = n % 4;
+    // Found nowhere else, so a page or an answer that contains it leaked it.
+    const explanation = `Giải thích E2E ${n} ${scope().tag}`;
     const exercise = await createFixture(
       "exercises",
       "question",
@@ -800,11 +807,18 @@ export async function createLearningCourseFixture(exerciseCount: number) {
         option_c: options[2],
         option_d: options[3],
         correct_answer: ["a", "b", "c", "d"][correct],
-        explanation: "E2E fixture",
+        explanation,
       },
     );
-    questions.push({ question: exercise.label, options, correct });
+    questions.push({
+      id: exercise.id,
+      question: exercise.label,
+      options,
+      correct,
+      explanation,
+    });
   }
+  await reserveStudentQuizAnswers(questions.map(({ id }) => id));
   await scope().reserve("user_progress", {
     user_id: IDS.student,
     lesson_id: lesson.id,
@@ -869,6 +883,24 @@ export async function addStudentProgress(lessonId: number) {
       .from("user_progress")
       .insert({ user_id: IDS.student, lesson_id: lessonId })
       .select("id"),
+  );
+}
+// TM-U15: the rows the API stores when the seed student answers these questions belong to the test that reserves them.
+export async function reserveStudentQuizAnswers(exerciseIds: number[]) {
+  for (const exerciseId of exerciseIds)
+    await scope().reserve("quiz_answers", {
+      user_id: IDS.student,
+      exercise_id: exerciseId,
+    });
+}
+export async function studentQuizAnswersOf(exerciseIds: number[]) {
+  return must(
+    await serviceRole()
+      .from("quiz_answers")
+      .select("exercise_id, last_answer, attempts, solved_at")
+      .eq("user_id", IDS.student)
+      .in("exercise_id", exerciseIds)
+      .order("exercise_id"),
   );
 }
 export async function studentProgressOf(lessonId: number): Promise<number> {

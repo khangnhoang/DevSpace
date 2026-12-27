@@ -22,44 +22,6 @@ const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 // which is what server components importing it already relied on.
 export const supabase = createBrowserClient(supabaseUrl, supabaseKey);
 
-// --------------------------------------------------------
-// SECTION B: LOGIC BÀI TẬP (QUIZ / EXERCISES)
-// --------------------------------------------------------
-
-export async function getExerciseByLesson(lessonSlug: string) {
-  // 1. Lấy thông tin bài học + kèm theo slug của khóa học
-  const { data: lesson } = await supabase
-    .from("lessons")
-    .select("id, title, slug, course_id, courses ( slug )")
-    .eq("slug", lessonSlug)
-    .single();
-
-  if (!lesson) return null;
-
-  // 2. Lấy danh sách câu hỏi trắc nghiệm
-  const { data: exercises, error } = await supabase
-    .from("exercises")
-    .select("*")
-    .eq("lesson_id", lesson.id)
-    .order("id", { ascending: true });
-
-  if (error) {
-    console.error("Lỗi lấy bài tập:", error.message);
-    return null;
-  }
-
-  // 3. Xử lý dữ liệu
-  const courseSlug = (lesson as { courses?: { slug?: string } }).courses?.slug;
-
-  return {
-    lesson: {
-      ...lesson,
-      courseSlug: courseSlug,
-    },
-    exercises: exercises || [],
-  };
-}
-
 export async function searchLesson(query: string) {
   const { data, error } = await supabase
     .from("courses")

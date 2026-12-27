@@ -86,6 +86,11 @@ const FAULT_ROUTES: Record<
     path: /^\/api\/learn\/progress$/,
     success: 200,
   },
+  "quiz-answer": {
+    method: "POST",
+    path: /^\/api\/learn\/quiz\/answer$/,
+    success: 200,
+  },
   enroll: { method: "POST", path: /^\/api\/enrollments$/, success: 201 },
   me: { method: "GET", path: /^\/api\/courses\/[^/]+\/me$/, success: 200 },
   continue: {

@@ -143,14 +143,38 @@ describe("the response schemas", () => {
     expect(quizAnswer.safeParse({ ...access, chapters }).success).toBe(false);
   });
 
-  it("accepts the quiz answer with the lesson's id, title and slug only", () => {
-    expect(
-      quizAnswer.safeParse({
-        ...access,
-        lesson: { id: 3, title: "Bài 3", slug: "b3" },
-        chapters,
-      }).success,
-    ).toBe(true);
+  const question = {
+    id: 7,
+    question: "HTML là gì?",
+    options: ["w", "x", "y", "z"],
+    solved: false,
+  };
+  const quiz = {
+    ...access,
+    lesson: { id: 3, title: "Bài 3", slug: "b3" },
+    completed: false,
+    questions: [question],
+    chapters,
+  };
+
+  it("accepts the quiz answer with its questions and without any, and drops an answer key or explanation (TM-U15 AC1)", () => {
+    expect(quizAnswer.safeParse({ ...quiz, questions: [] }).success).toBe(true);
+    const parsed = quizAnswer.parse({
+      ...quiz,
+      questions: [{ ...question, correct_answer: "a", explanation: "vì" }],
+    });
+    expect(parsed.questions).toEqual([question]);
+    expect(parsed.completed).toBe(false);
+  });
+
+  it("rejects a quiz answer without the caller's state or with a question of another shape", () => {
+    for (const body of [
+      { ...quiz, completed: undefined },
+      { ...quiz, questions: undefined },
+      { ...quiz, questions: [{ ...question, solved: undefined }] },
+      { ...quiz, questions: [{ ...question, options: ["w", "x", "y"] }] },
+    ])
+      expect(quizAnswer.safeParse(body).success).toBe(false);
   });
 });
 

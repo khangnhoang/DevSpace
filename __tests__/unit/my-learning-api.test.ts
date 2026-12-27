@@ -9,6 +9,8 @@ import {
   learningOrderRedirect,
   progressAnswer,
   progressWriteAnswer,
+  quizAnswerResult,
+  quizGradeAnswer,
 } from "@/lib/my-learning-api";
 
 const answer = (status: number, body?: unknown) => async () =>
@@ -107,6 +109,39 @@ describe("the result shapes", () => {
         "error",
       );
     expect(completionResult({ status: "unavailable" })).toHaveProperty("error");
+  });
+
+  it("a graded answer is its two flags, a missing question its own marker, and any other failure an error (TM-U15 AC7)", () => {
+    const failed = { error: "Không thể chấm câu trả lời. Vui lòng thử lại." };
+    expect(
+      quizAnswerResult({
+        status: "ok",
+        data: { correct: false, completed: true },
+      }),
+    ).toEqual({ correct: false, completed: true });
+    expect(quizAnswerResult({ status: "refused", code: 404 })).toEqual({
+      missing: true,
+    });
+    expect(quizAnswerResult({ status: "refused", code: 401 })).toEqual({
+      error: "Bạn chưa đăng nhập",
+    });
+    for (const code of [400, 403, 409] as const)
+      expect(quizAnswerResult({ status: "refused", code })).toEqual(failed);
+    expect(quizAnswerResult({ status: "unavailable" })).toEqual(failed);
+  });
+
+  it("the grading answer needs both flags and drops anything else", () => {
+    expect(
+      quizGradeAnswer.parse({ correct: true, completed: false, answer: "a" }),
+    ).toEqual({ correct: true, completed: false });
+    for (const body of [
+      {},
+      { correct: true },
+      { completed: true },
+      { correct: "true", completed: false },
+      { correct: null, completed: false },
+    ])
+      expect(quizGradeAnswer.safeParse(body).success).toBe(false);
   });
 
   it("the course state reads 401 as not signed in and anything else as a failure", () => {

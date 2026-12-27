@@ -24,5 +24,13 @@ export const progressWrite = z.object({
   via: z.enum(["lesson", "quiz"]),
 });
 
+// POST /api/learn/quiz/answer (TM-U15): one answer to one question. The lesson and its course are read from the database
+// and the user is the session's: any other key is stripped.
+export const quizAnswerWrite = z.object({
+  exerciseId: z.number().int().positive(),
+  answer: z.enum(["a", "b", "c", "d"]),
+});
+
 export type LearnProgressQuery = z.output<typeof learnProgressQuery>;
 export type ProgressWrite = z.output<typeof progressWrite>;
+export type QuizAnswerWrite = z.output<typeof quizAnswerWrite>;

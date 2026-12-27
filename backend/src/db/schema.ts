@@ -276,6 +276,33 @@ export const profiles = pgTable("profiles", {
 		}).onDelete("cascade"),
 ]);
 
+export const quizAnswers = pgTable("quiz_answers", {
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity({ name: "quiz_answers_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: 9223372036854775807, cache: 1 }),
+	userId: uuid("user_id").notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	exerciseId: bigint("exercise_id", { mode: "number" }).notNull(),
+	lastAnswer: text("last_answer").notNull(),
+	attempts: integer().default(1).notNull(),
+	solvedAt: timestamp("solved_at", { withTimezone: true, mode: 'string' }),
+	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}, (table) => [
+	check("quiz_answers_attempts_check", sql`attempts > 0`),
+	check("quiz_answers_last_answer_check", sql`last_answer = ANY (ARRAY['a'::text, 'b'::text, 'c'::text, 'd'::text])`),
+	foreignKey({
+			columns: [table.exerciseId],
+			foreignColumns: [exercises.id],
+			name: "quiz_answers_exercise_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [usersInAuth.id],
+			name: "quiz_answers_user_id_fkey"
+		}).onDelete("cascade"),
+	index("quiz_answers_exercise_id_idx").using("btree", table.exerciseId.asc().nullsLast().op("int8_ops")),
+	unique("quiz_answers_user_id_exercise_id_key").on(table.userId, table.exerciseId),
+]);
+
 export const reviews = pgTable("reviews", {
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity({ name: "reviews_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: 9223372036854775807, cache: 1 }),

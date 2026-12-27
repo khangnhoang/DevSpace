@@ -5,6 +5,8 @@
 // Allowed paths: login, read across RLS, and use the grants enumerated below.
 // Denied paths: unlisted reads and writes, CREATE TABLE and ALTER TABLE in public.
 //   TM-U14 adds note reads, inserts and deletes and own-profile fields (API-R4, R13, R18–R20).
+//   TM-U15 adds the quiz_answers table and the exercise columns of the quiz in migration
+//   20261227182509_tm_u15_api_quiz_grading (API-R4, R13, R14, R21–R25). R24 and R25 commit rows of an owned fixture.
 // Invariants: effective privileges read from the catalog for public, auth and storage; the rollback is replayed
 //   inside a transaction that is rolled back, so the committed state never changes. The migration touches no object it
 //   does not grant on (API-R9, API-R8) and stops on a privilege or an owned object it does not manage (API-R7, API-R10).
@@ -19,13 +21,27 @@
 // Known bugs: none.
 import { readFile } from "node:fs/promises";
 import pg from "pg";
-import { describe, expect, inject, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
 import {
   API_ROLE,
   API_ROLE_LOCAL_PASSWORD,
   apiDatabaseUrl,
 } from "../helpers/api-role";
-import { IDS, withPg } from "./helpers";
+import { admitted } from "../helpers/fixture-ownership";
+import {
+  admin,
+  anon,
+  expectDenied,
+  finishFixtureScope,
+  fixtures,
+  fixtureScope,
+  IDS,
+  must,
+  ownedInsert,
+  startFixtureScope,
+  student,
+  withPg,
+} from "./helpers";
 
 const stack = inject("localStack");
 const migration = "20261108143215_devspace_api";
@@ -35,6 +51,7 @@ const learnMigration = "20261128110449_tm_u5_api_learn_read";
 const progressMigration = "20261208120314_tm_u13_api_enrollment_progress";
 const notesMigration = "20261212171746_tm_u14_api_notes_profile";
 const closeMigration = "20261225095001_tm_u14_close_notes_profile_doors";
+const quizMigration = "20261227182509_tm_u15_api_quiz_grading";
 const noteInsert = [
   "content",
   "lesson_id",
@@ -89,6 +106,24 @@ const PROGRESS_INSERT = {
   ],
   user_progress: ["lesson_id", "user_id"],
 };
+
+// TM-U15 (AC10): the quiz columns of exercises (explanation is granted to nobody new) and what the grading upsert names.
+const QUIZ_EXERCISE_COLUMNS = [
+  "correct_answer",
+  "id",
+  "option_a",
+  "option_b",
+  "option_c",
+  "option_d",
+  "question",
+];
+const QUIZ_SELECT = {
+  exercises: QUIZ_EXERCISE_COLUMNS,
+  quiz_answers: ["attempts", "exercise_id", "solved_at", "user_id"],
+};
+const QUIZ_INSERT = ["exercise_id", "last_answer", "solved_at", "user_id"];
+const QUIZ_UPDATE = ["attempts", "last_answer", "solved_at", "updated_at"];
+
 const qualified = (columns: Record<string, string[]>, prefix = "") =>
   Object.entries(columns)
     .flatMap(([table, names]) =>
@@ -180,6 +215,8 @@ const progressDown = () =>
   readBody("rollbacks", `${progressMigration}.down.sql`);
 const notesDown = () => readBody("rollbacks", `${notesMigration}.down.sql`);
 const notesUp = () => readBody("migrations", `${notesMigration}.sql`);
+const quizDown = () => readBody("rollbacks", `${quizMigration}.down.sql`);
+const quizUp = () => readBody("migrations", `${quizMigration}.sql`);
 const closeDown = () => readBody("rollbacks", `${closeMigration}.down.sql`);
 
 async function homeColumns(owner: pg.Client) {
@@ -200,6 +237,7 @@ async function homeColumns(owner: pg.Client) {
 // checks both ends, so a rollback that stopped working or a committed state that lost the grants fails here, not in
 // a replay that would then prove something else.
 async function undoHomeGrants(owner: pg.Client) {
+  await owner.query(await quizDown());
   await owner.query(await notesDown());
   await owner.query(await progressDown());
   await owner.query(await learnDown());
@@ -338,6 +376,7 @@ describe("devspace_api role", () => {
             names.map((name) => `public.${table}.${name}`),
           ),
           ...qualified(PROGRESS_SELECT, "public."),
+          ...qualified(QUIZ_SELECT, "public."),
           ...qualified(
             { notes: ["id", ...noteInsert], profiles: profileRead },
             "public.",
@@ -358,7 +397,14 @@ describe("devspace_api role", () => {
         [API_ROLE],
       );
       expect(columnInserts.rows.map((row) => row.column)).toEqual(
-        qualified({ ...PROGRESS_INSERT, notes: noteInsert }, "public."),
+        qualified(
+          {
+            ...PROGRESS_INSERT,
+            notes: noteInsert,
+            quiz_answers: QUIZ_INSERT,
+          },
+          "public.",
+        ),
       );
       const columnWrites = await owner.query(
         `select c.relname, a.attname, has_column_privilege($1, c.oid, a.attnum,
@@ -368,14 +414,19 @@ describe("devspace_api role", () => {
            and c.relkind in ('r', 'v', 'm', 'p', 'f')
            and a.attnum > 0 and not a.attisdropped
            and has_column_privilege($1, c.oid, a.attnum, 'UPDATE,REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION')
-           order by a.attname`,
+           order by c.relname, a.attname`,
         [API_ROLE],
       );
-      expect(columnWrites.rows).toEqual(
-        [...profileUpdate]
+      expect(columnWrites.rows).toEqual([
+        ...[...profileUpdate]
           .sort()
           .map((attname) => ({ relname: "profiles", attname, extra: false })),
-      );
+        ...QUIZ_UPDATE.map((attname) => ({
+          relname: "quiz_answers",
+          attname,
+          extra: false,
+        })),
+      ]);
 
       const tables = await owner.query(
         `select n.nspname || '.' || c.relname as relation,
@@ -848,9 +899,31 @@ describe("devspace_api role", () => {
       await owner.query("begin");
       try {
         const committed = await snapshot(owner);
+        await owner.query(await quizDown());
+        const beforeQuiz = await snapshot(owner);
+        // The table's own objects disappear with it; on exercises only the quiz columns change.
+        expect(differing(committed, beforeQuiz)).toEqual(
+          [
+            "class quiz_answers",
+            "class quiz_answers_id_seq",
+            ...qualified(
+              {
+                exercises: QUIZ_EXERCISE_COLUMNS,
+                quiz_answers: [
+                  ...new Set([
+                    ...QUIZ_SELECT.quiz_answers,
+                    ...QUIZ_INSERT,
+                    ...QUIZ_UPDATE,
+                  ]),
+                ],
+              },
+              "column public.",
+            ),
+          ].sort(),
+        );
         await owner.query(await notesDown());
         const beforeNotes = await snapshot(owner);
-        expect(differing(committed, beforeNotes)).toEqual(
+        expect(differing(beforeQuiz, beforeNotes)).toEqual(
           [
             "class notes",
             ...qualified(
@@ -916,6 +989,8 @@ describe("devspace_api role", () => {
         await owner.query(await progressUp());
         expect(differing(beforeNotes, await snapshot(owner))).toEqual([]);
         await owner.query(await notesUp());
+        expect(differing(beforeQuiz, await snapshot(owner))).toEqual([]);
+        await owner.query(await quizUp());
         expect(
           differing(committed, await snapshot(owner)),
           "the migration puts back exactly what the rollback took",
@@ -961,21 +1036,11 @@ describe("devspace_api role", () => {
 
       // The grant names columns, so every other column of these tables stays refused even next to a granted one.
       await refused(client, "select user_id, id from public.enrollments");
-      for (const column of [
-        "id",
-        "question",
-        "option_a",
-        "option_b",
-        "option_c",
-        "option_d",
-        "correct_answer",
-        "explanation",
-      ]) {
-        await refused(
-          client,
-          `select lesson_id, ${column} from public.exercises`,
-        );
-      }
+      // TM-U15 grants the other quiz columns; the explanation stays private.
+      await refused(
+        client,
+        "select lesson_id, explanation from public.exercises",
+      );
       await refused(client, "update public.lessons set content = 'x'");
       await refused(client, "update public.lessons set video_url = 'x'");
       await refused(client, "update public.enrollments set course_id = 1");
@@ -1008,7 +1073,8 @@ describe("devspace_api role", () => {
               [API_ROLE],
             )
           ).rows.map((row) => row.column as string);
-        // TM-U5 on its own: TM-U13's grants on enrollments are undone first, inside this transaction.
+        // TM-U5 on its own: the later grants on exercises and enrollments are undone first, inside this transaction.
+        await owner.query(await quizDown());
         await owner.query(await progressDown());
         const before = await columns();
         await owner.query(await learnDown());
@@ -1366,5 +1432,346 @@ describe("devspace_api role", () => {
         await owner.query("rollback");
       }
     });
+  });
+});
+
+// The grading statements of TM-U15 as the API role runs them. The lock, the upsert and the completion are three
+// statements, because under read committed a statement's snapshot is taken before it waits.
+const LOCK = `select pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))`;
+const UPSERT = `insert into public.quiz_answers as q (user_id, exercise_id, last_answer, solved_at)
+  values ($1, $2, $3, case when $4::boolean then now() end)
+  on conflict (user_id, exercise_id) do update set
+    last_answer = $3, attempts = q.attempts + 1, updated_at = now(),
+    solved_at = case when $4::boolean then coalesce(q.solved_at, now()) else q.solved_at end`;
+const COMPLETE = `insert into public.user_progress (user_id, lesson_id)
+  select $1::uuid, $2::bigint where not exists (
+    select from public.exercises e where e.lesson_id = $2 and not exists (
+      select from public.quiz_answers q
+      where q.exercise_id = e.id and q.user_id = $1 and q.solved_at is not null))
+  on conflict (user_id, lesson_id) do nothing`;
+
+describe("devspace_api quiz grading", () => {
+  beforeEach(startFixtureScope);
+  afterEach(finishFixtureScope);
+
+  // An owned lesson with two questions, and the rows the seed learner's grading will write, reserved before any write.
+  async function quizFixture() {
+    const scope = fixtureScope();
+    const slug = `api-quiz-${scope.tag}`;
+    const { id: courseId } = must(
+      await ownedInsert("courses", { name: slug, slug, price: 0 }, (values) =>
+        fixtures.from("courses").insert(values).select("id").single(),
+      ),
+    );
+    const { id: lessonId } = must(
+      await ownedInsert(
+        "lessons",
+        { title: slug, slug, course_id: courseId },
+        (values) =>
+          fixtures.from("lessons").insert(values).select("id").single(),
+      ),
+    );
+    const exerciseIds: number[] = [];
+    for (const n of [1, 2]) {
+      const question = scope.label(`question ${n}`);
+      await scope.reserve("exercises", { question });
+      const { id } = must(
+        await fixtures
+          .from("exercises")
+          .insert({
+            lesson_id: lessonId,
+            question,
+            option_a: "a",
+            option_b: "b",
+            option_c: "c",
+            option_d: "d",
+            correct_answer: "b",
+          })
+          .select("id")
+          .single(),
+      );
+      exerciseIds.push(id);
+      await scope.reserve("quiz_answers", {
+        user_id: IDS.learner,
+        exercise_id: id,
+      });
+    }
+    await scope.reserve("user_progress", {
+      user_id: IDS.learner,
+      lesson_id: lessonId,
+    });
+    return { lessonId: lessonId as number, exerciseIds };
+  }
+
+  const stored = async (exerciseId: number) =>
+    must(
+      await fixtures
+        .from("quiz_answers")
+        .select("last_answer, attempts, solved_at, updated_at")
+        .eq("user_id", IDS.learner)
+        .eq("exercise_id", exerciseId)
+        .single(),
+    );
+
+  it("[API-R21] [AC10] gives public, anon and authenticated nothing on quiz_answers or its sequence, with RLS on and no policy", async () => {
+    await withPg(async (owner) => {
+      // Every entry of the ACLs, so a grant to PUBLIC or to an unexpected role is seen as well.
+      const grantees = await owner.query(
+        `select a.object, array_agg(distinct coalesce(r.rolname::text, 'public') order by coalesce(r.rolname::text, 'public')) as roles from (
+           select relname::text as object, (aclexplode(relacl)).grantee from pg_class
+             where oid in ('public.quiz_answers'::regclass, 'public.quiz_answers_id_seq'::regclass)
+           union all select 'columns', (aclexplode(attacl)).grantee from pg_attribute where attrelid = 'public.quiz_answers'::regclass
+         ) a left join pg_roles r on r.oid = a.grantee group by 1 order by 1`,
+      );
+      expect(grantees.rows).toEqual([
+        { object: "columns", roles: [API_ROLE] },
+        { object: "quiz_answers", roles: ["postgres", "service_role"] },
+        { object: "quiz_answers_id_seq", roles: ["postgres", "service_role"] },
+      ]);
+      const effective = await owner.query(
+        `select r.rolname as role,
+                has_table_privilege(r.oid, 'public.quiz_answers', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') as "table",
+                has_any_column_privilege(r.oid, 'public.quiz_answers', 'SELECT,INSERT,UPDATE,REFERENCES') as "column",
+                has_sequence_privilege(r.oid, 'public.quiz_answers_id_seq', 'USAGE,SELECT,UPDATE') as "sequence"
+         from pg_roles r where r.rolname in ('anon', 'authenticated') order by 1`,
+      );
+      expect(effective.rows).toEqual(
+        ["anon", "authenticated"].map((role) => ({
+          role,
+          table: false,
+          column: false,
+          sequence: false,
+        })),
+      );
+      const security = await owner.query(
+        `select c.relrowsecurity as rls,
+                (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies
+         from pg_class c where c.oid = 'public.quiz_answers'::regclass`,
+      );
+      expect(security.rows).toEqual([{ rls: true, policies: 0 }]);
+    });
+    for (const actor of [anon, student, admin])
+      expectDenied((await actor.from("quiz_answers").select("id")).error);
+  });
+
+  it("[API-R22] [AC10] the TM-U15 rollback restores the earlier catalog, and its migration puts its own back", async () => {
+    // What the ACL snapshot of API-R13 does not show: the table's shape, and what its foreign keys leave on the parents.
+    const catalog = async (owner: pg.Client) =>
+      (
+        await owner.query(
+          `select 'relation ' || relname || ' ' || relkind::text || ' rls ' || relrowsecurity as line
+             from pg_class where relnamespace = 'public'::regnamespace
+           union all select 'column ' || attrelid::regclass || '.' || attname || ' ' || format_type(atttypid, atttypmod)
+               || ' ' || attnotnull || ' ' || attidentity::text || ' ' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+             from pg_attribute left join pg_attrdef d on d.adrelid = attrelid and d.adnum = attnum
+             where attrelid in ('public.exercises'::regclass, to_regclass('public.quiz_answers')) and attnum > 0
+           union all select 'constraint ' || conrelid::regclass || ' ' || conname || ' ' || pg_get_constraintdef(oid)
+             from pg_constraint where connamespace = 'public'::regnamespace and conrelid <> 0
+           union all select 'index ' || indexdef from pg_indexes where schemaname = 'public'
+           union all select 'policy ' || tablename || ' ' || policyname from pg_policies where schemaname = 'public'
+           union all select 'trigger ' || tgrelid::regclass || ' ' || c.conname || ' ' || tgfoid::regproc from pg_trigger
+             join pg_constraint c on c.oid = tgconstraint
+             where tgrelid in ('public.exercises'::regclass, 'auth.users'::regclass)
+           order by 1`,
+        )
+      ).rows.map((row) => row.line as string);
+    await withPg(async (owner) => {
+      await owner.query("begin");
+      try {
+        const committed = await catalog(owner);
+        await owner.query(await quizDown());
+        // Everything that names the new table is gone and every other line is unchanged.
+        const others = committed.filter(
+          (line) => !line.includes("quiz_answers"),
+        );
+        expect(others.length).toBeLessThan(committed.length);
+        expect(await catalog(owner)).toEqual(others);
+        await owner.query(await quizUp());
+        expect(await catalog(owner)).toEqual(committed);
+      } finally {
+        await owner.query("rollback");
+      }
+    });
+  });
+
+  it("[API-R23] [AC10] the TM-U15 rollback refuses while an answer is stored", async () => {
+    await withPg(async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query(
+          "insert into public.quiz_answers (user_id, exercise_id, last_answer) values ($1, 1, 'a')",
+          [IDS.learner],
+        );
+        await expect(owner.query(await quizDown())).rejects.toMatchObject({
+          code: "P0001",
+          message: "TM-U15 cannot discard stored quiz answers",
+        });
+      } finally {
+        await owner.query("rollback");
+      }
+    });
+  });
+
+  it("[API-R24] [AC3] [AC10] grades with exactly the granted columns: counts each submission, keeps the first solved time, and is refused everything else", async () => {
+    const {
+      exerciseIds: [exerciseId],
+    } = await quizFixture();
+    const { run } = fixtureScope();
+    await asApi(async (client) => {
+      const question = await client.query(
+        `select ${["lesson_id", ...QUIZ_EXERCISE_COLUMNS].join(", ")} from public.exercises where id = $1`,
+        [exerciseId],
+      );
+      expect(question.rows).toHaveLength(1);
+
+      // Each submission is its own transaction, so now() differs between them and a rewritten solved_at would show.
+      const submit = async (answer: string, right: boolean) => {
+        await admitted(run, () =>
+          client.query(UPSERT, [IDS.learner, exerciseId, answer, right]),
+        );
+        return stored(exerciseId);
+      };
+      expect(await submit("a", false)).toMatchObject({
+        last_answer: "a",
+        attempts: 1,
+        solved_at: null,
+      });
+      const solved = await submit("b", true);
+      expect(solved).toMatchObject({ last_answer: "b", attempts: 2 });
+      expect(solved.solved_at).toBe(solved.updated_at);
+      const wrongAfter = await submit("c", false);
+      expect(wrongAfter).toMatchObject({
+        last_answer: "c",
+        attempts: 3,
+        solved_at: solved.solved_at,
+      });
+      expect(wrongAfter.updated_at).not.toBe(solved.updated_at);
+      expect(await submit("b", true)).toMatchObject({
+        last_answer: "b",
+        attempts: 4,
+        solved_at: solved.solved_at,
+      });
+
+      // A refusal that stopped working must not change committed rows, so the probes run in one rolled-back transaction.
+      await client.query("begin");
+      try {
+        for (const sql of [
+          "select id from public.quiz_answers",
+          "select last_answer from public.quiz_answers",
+          "select updated_at from public.quiz_answers",
+          `insert into public.quiz_answers (user_id, exercise_id, last_answer, attempts) values ('${IDS.student}', 1, 'a', 9)`,
+          `insert into public.quiz_answers (user_id, exercise_id, last_answer, updated_at) values ('${IDS.student}', 1, 'a', now())`,
+          // What the grading statement must not do: name a defaulted column, or read the answer back through
+          // RETURNING or EXCLUDED, both of which need SELECT on the column.
+          `insert into public.quiz_answers (user_id, exercise_id, last_answer, attempts) values ('${IDS.student}', 1, 'a', default)`,
+          `insert into public.quiz_answers (user_id, exercise_id, last_answer) values ('${IDS.student}', 1, 'a') returning last_answer`,
+          `insert into public.quiz_answers (user_id, exercise_id, last_answer) values ('${IDS.student}', 1, 'a') on conflict (user_id, exercise_id) do update set last_answer = excluded.last_answer`,
+          `update public.quiz_answers set user_id = '${IDS.student}'`,
+          "update public.quiz_answers set exercise_id = 1",
+          "delete from public.quiz_answers",
+          "truncate public.quiz_answers",
+          "select nextval('public.quiz_answers_id_seq')",
+          "select explanation from public.exercises",
+          "update public.exercises set correct_answer = 'a'",
+        ]) {
+          await client.query("savepoint probe");
+          await refused(client, sql);
+          await client.query("rollback to savepoint probe");
+        }
+        await expect(
+          client.query(UPSERT, [IDS.learner, exerciseId, "B", true]),
+        ).rejects.toMatchObject({ code: "23514" });
+      } finally {
+        await client.query("rollback");
+      }
+    });
+  });
+
+  // One learner answers the last two questions in two overlapping transactions, on a fixed schedule: the first upserts
+  // and stays open while the second starts. With the lock the second cannot go on before the first commits; without it
+  // both check the completion before either commits, and each misses the other's row.
+  it.each([
+    [
+      "records one completion when the second answer waits on the lock",
+      true,
+      1,
+    ],
+    [
+      "loses the completion without the lock, so the lock is what keeps it",
+      false,
+      0,
+    ],
+  ])("[API-R25] [AC4] %s", async (_label, locked, completions) => {
+    const { lessonId, exerciseIds } = await quizFixture();
+    const { run } = fixtureScope();
+    await asApi((first) =>
+      asApi(async (second) => {
+        const pid = async (client: pg.Client) =>
+          (await client.query("select pg_backend_pid() as pid")).rows[0]
+            .pid as number;
+        const firstPid = await pid(first);
+        const secondPid = await pid(second);
+        const lock = (client: pg.Client) =>
+          client.query(LOCK, [IDS.learner, lessonId]);
+        const upsert = (client: pg.Client, exerciseId: number) =>
+          client.query(UPSERT, [IDS.learner, exerciseId, "b", true]);
+        const complete = async (client: pg.Client) =>
+          (await client.query(COMPLETE, [IDS.learner, lessonId])).rowCount;
+        const commit = (client: pg.Client) =>
+          admitted(run, () => client.query("commit"));
+
+        await first.query("begin");
+        await second.query("begin");
+        if (locked) await lock(first);
+        await upsert(first, exerciseIds[0]);
+
+        let waiting: Promise<unknown> = Promise.resolve();
+        if (locked) {
+          waiting = lock(second);
+          // If an assertion below fails, closing the connection rejects this too; the assertion is the error to report.
+          waiting.catch(() => {});
+          await withPg(async (owner) => {
+            await expect
+              .poll(
+                async () =>
+                  (
+                    await owner.query(
+                      `select l.granted, pg_blocking_pids(l.pid) as blockers
+                       from pg_locks l where l.pid = $1 and l.locktype = 'advisory'`,
+                      [secondPid],
+                    )
+                  ).rows,
+                { timeout: 5_000 },
+              )
+              .toEqual([{ granted: false, blockers: [firstPid] }]);
+          });
+        } else {
+          await upsert(second, exerciseIds[1]);
+        }
+
+        const byFirst = await complete(first);
+        if (locked) {
+          await commit(first);
+          await waiting;
+          await upsert(second, exerciseIds[1]);
+        }
+        const bySecond = await complete(second);
+        if (!locked) await commit(first);
+        await commit(second);
+        expect([byFirst, bySecond]).toEqual([0, completions]);
+      }),
+    );
+
+    for (const exerciseId of exerciseIds)
+      expect((await stored(exerciseId)).solved_at).not.toBeNull();
+    expect(
+      must(
+        await fixtures
+          .from("user_progress")
+          .select("id")
+          .eq("user_id", IDS.learner)
+          .eq("lesson_id", lessonId),
+      ),
+    ).toHaveLength(completions);
   });
 });

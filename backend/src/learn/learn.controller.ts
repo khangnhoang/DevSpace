@@ -4,10 +4,12 @@ import {
   learnOutlineQuery,
   learnProgressQuery,
   progressWrite,
+  quizAnswerWrite,
   type LearnLessonQuery,
   type LearnOutlineQuery,
   type LearnProgressQuery,
   type ProgressWrite,
+  type QuizAnswerWrite,
 } from "../../../lib/schemas/learn";
 import { CurrentUser, type SessionUser } from "../auth/decorators";
 import { ZodPipe } from "../common/zod.pipe";
@@ -61,5 +63,15 @@ export class LearnController {
     @Body(new ZodPipe(progressWrite)) { lessonId, via }: ProgressWrite,
   ) {
     return this.learn.recordProgress(user.id, lessonId, via);
+  }
+
+  // TM-U15: one graded answer, 200 { correct, completed }; 404 unknown question, 403 no access to its lesson's course.
+  @Post("quiz/answer")
+  @HttpCode(200)
+  answerQuiz(
+    @CurrentUser() user: SessionUser,
+    @Body(new ZodPipe(quizAnswerWrite)) { exerciseId, answer }: QuizAnswerWrite,
+  ) {
+    return this.learn.gradeAnswer(user.id, exerciseId, answer);
   }
 }

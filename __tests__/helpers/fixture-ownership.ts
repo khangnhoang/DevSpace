@@ -17,6 +17,7 @@ const order = [
   "notes",
   "reviews",
   "comments",
+  "quiz_answers",
   "exercises",
   "lessons",
   "chapters",

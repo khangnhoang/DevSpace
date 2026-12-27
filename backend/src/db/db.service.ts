@@ -41,6 +41,11 @@ export class DbService implements OnModuleDestroy {
   constructor(@Inject(SERVER_ENV) env: ServerEnv) {
     this.pool = new Pool(poolConfig(env.databaseUrl));
     this.db = drizzle({ client: this.pool, schema });
+    // A client that a transaction holds has no listener of the pool, so a connection the database or the pooler ends
+    // there would end the process. The running query rejects as well, so its caller reports the failure.
+    this.pool.on("connect", (client) => {
+      client.on("error", () => {});
+    });
     // An idle client that the pooler closes emits here; without a listener Node would end the process.
     this.pool.on("error", (error: Error & { code?: string }) => {
       this.logger.warn(

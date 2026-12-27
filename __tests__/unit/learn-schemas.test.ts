@@ -4,6 +4,7 @@ import {
   learnOutlineQuery,
   learnProgressQuery,
   progressWrite,
+  quizAnswerWrite,
 } from "../../lib/schemas/learn";
 
 describe("learn query schemas", () => {
@@ -99,5 +100,47 @@ describe("progress schemas (TM-U13)", () => {
         user_id: "y",
       }),
     ).toEqual({ lessonId: 12, via: "lesson" });
+  });
+});
+
+describe("quiz answer schema (TM-U15)", () => {
+  it.each(["a", "b", "c", "d"] as const)("accepts option %s", (answer) => {
+    expect(quizAnswerWrite.parse({ exerciseId: 7, answer })).toEqual({
+      exerciseId: 7,
+      answer,
+    });
+  });
+
+  it("refuses a missing or malformed question id and anything that is not one of the four options", () => {
+    for (const input of [
+      {},
+      { exerciseId: 7 },
+      { answer: "a" },
+      { exerciseId: "7", answer: "a" },
+      { exerciseId: 0, answer: "a" },
+      { exerciseId: -1, answer: "a" },
+      { exerciseId: 1.5, answer: "a" },
+      { exerciseId: 7, answer: "e" },
+      { exerciseId: 7, answer: "A" },
+      { exerciseId: 7, answer: " a" },
+      { exerciseId: 7, answer: "" },
+      { exerciseId: 7, answer: null },
+    ])
+      expect(
+        quizAnswerWrite.safeParse(input).success,
+        JSON.stringify(input),
+      ).toBe(false);
+  });
+
+  it("strips a user, lesson or course the caller sends", () => {
+    expect(
+      quizAnswerWrite.parse({
+        exerciseId: 7,
+        answer: "a",
+        userId: "x",
+        lessonId: 1,
+        courseId: 2,
+      }),
+    ).toEqual({ exerciseId: 7, answer: "a" });
   });
 });

@@ -26,8 +26,8 @@ type Props = {
 const LETTERS = ["a", "b", "c", "d"] as const;
 type Letter = (typeof LETTERS)[number];
 
-// One pass through the quiz. It keeps its own copy of the questions: Next may render the page again at any time (a
-// session refreshed during a server action does it), and that must not move the learner off the question on screen.
+// One pass through the quiz. It keeps its own copy of the questions: the page renders again after each right answer and
+// whenever Next decides to, and that must not move the learner off the question on screen.
 type Run = {
   questions: QuizQuestion[];
   // What this pass no longer asks: the solved questions, or in a redo the ones answered right since it started.
@@ -90,11 +90,12 @@ export default function Quiz({
   const announced = useRef(completed);
   const [isRefreshing, startRefresh] = useTransition();
   // The questions on screen when a refresh was asked for. router.refresh() keeps this component's state, so the pass is
-  // rebuilt once other questions arrive.
+  // rebuilt once other questions arrive. It waits for that refresh to end: one asked for earlier may arrive before it,
+  // with the questions as they were.
   const [refreshedFrom, setRefreshedFrom] = useState<QuizQuestion[] | null>(
     null,
   );
-  if (refreshedFrom && questions !== refreshedFrom) {
+  if (refreshedFrom && !isRefreshing && questions !== refreshedFrom) {
     setRefreshedFrom(null);
     setRun(resumeRun(run, questions, completed));
     setSelectedOption(null);
@@ -142,7 +143,6 @@ export default function Quiz({
       // The completion was saved with the last right answer; this only shows it and moves on.
       setRun({ ...run, view: "leaving" });
       toast("Chúc mừng! Bạn đã hoàn thành tất cả bài tập 🎉");
-      router.refresh();
       setTimeout(() => {
         router.push(nextLessonPath || "/");
       }, 1500);
@@ -197,8 +197,13 @@ export default function Quiz({
     toast.success("Chính xác!");
     const done = new Set(run.done).add(currentQuestion.id);
     setRun({ ...run, done });
-    if (!answer.completed && firstOpen(run.questions, done) === -1)
+    if (!answer.completed && firstOpen(run.questions, done) === -1) {
       refreshQuestions();
+      return;
+    }
+    // Back and forward show the page Next cached, whatever its age. A refresh replaces it, so a learner who leaves now
+    // and comes back resumes after this answer. Nothing on screen waits for it.
+    router.refresh();
   };
 
   if (run.view !== "question") {
@@ -347,7 +352,11 @@ export default function Quiz({
                   className="animate-spin motion-reduce:animate-none"
                 />
               )}
-              {isBusy ? "Đang kiểm tra..." : "Kiểm tra"}
+              {isRefreshing
+                ? "Đang tải lại..."
+                : isChecking
+                  ? "Đang kiểm tra..."
+                  : "Kiểm tra"}
             </button>
           ) : (
             <>

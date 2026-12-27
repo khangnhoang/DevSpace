@@ -120,6 +120,29 @@ describe("position in an unfinished quiz (TM-U15 AC5)", () => {
   });
 });
 
+describe("the page behind the quiz after an answer (TM-U15 AC5)", () => {
+  it("a right answer refreshes it once without holding the learner, and a wrong one does not", async () => {
+    const user = userEvent.setup();
+    // The refresh never ends in this row.
+    refresh.mockReturnValue(new Promise(() => {}));
+    const { rerender } = render(quiz({}));
+    await answer(user, 1, WRONG);
+    expect(refresh).not.toHaveBeenCalled();
+    await user.click(button("Làm lại"));
+
+    await answer(user, 1, RIGHT);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(button("Câu tiếp theo")).toBeEnabled();
+    // Its render arrives while the feedback is on screen.
+    rerender(quiz({ questions: [question(1, true), question(2)] }));
+    shown(1, "Câu 1 / 2");
+    await user.click(button("Câu tiếp theo"));
+    shown(2, "Câu 2 / 2");
+    await user.click(screen.getByText("Đáp án 2b"));
+    expect(button("Kiểm tra")).toBeEnabled();
+  });
+});
+
 describe("feedback of an answer (TM-U15 AC8)", () => {
   it("a wrong answer says so and offers another try, and the right one then offers the next question", async () => {
     const user = userEvent.setup();
@@ -153,12 +176,15 @@ describe("feedback of an answer (TM-U15 AC8)", () => {
         lessonId: 5,
       });
 
+      expect(refresh).toHaveBeenCalledTimes(1);
+
       await user.click(button("Hoàn thành bài học"));
       expect(screen.getByText("Xuất sắc!")).toBeInTheDocument();
       expect(
         screen.getByText("Đang chuyển sang bài tiếp theo..."),
       ).toBeInTheDocument();
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      // The last right answer refreshed the page already.
       expect(refresh).toHaveBeenCalledTimes(1);
       expect(push).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1500);
@@ -329,6 +355,7 @@ describe("questions changed by an admin meanwhile (TM-U15 AC7, G2)", () => {
     );
     await answer(user, 1, RIGHT);
     await user.click(button("Câu tiếp theo"));
+    refresh.mockClear();
     await answer(user, 2, { missing: true });
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
@@ -339,6 +366,32 @@ describe("questions changed by an admin meanwhile (TM-U15 AC7, G2)", () => {
     await answer(user, 3, DONE);
     expect(submitQuizAnswer).toHaveBeenLastCalledWith(3, "b");
     expect(button("Hoàn thành bài học")).toBeEnabled();
+  });
+
+  it("while the questions reload the button says so, and a render from the refresh of an earlier answer does not end the wait", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      quiz({ questions: [question(1), question(2), question(3)] }),
+    );
+    await answer(user, 1, RIGHT);
+    await user.click(button("Câu tiếp theo"));
+    let arrive: () => void = () => {};
+    refresh.mockReturnValueOnce(
+      new Promise<void>((resolve) => (arrive = resolve)),
+    );
+    await answer(user, 2, { missing: true });
+    expect(button("Đang tải lại...")).toBeDisabled();
+
+    // Rendered before the question was deleted.
+    rerender(
+      quiz({ questions: [question(1, true), question(2), question(3)] }),
+    );
+    expect(button("Đang tải lại...")).toBeDisabled();
+    rerender(quiz({ questions: [question(1, true), question(3)] }));
+    arrive();
+    expect(await screen.findByText("Câu hỏi 3?")).toBeInTheDocument();
+    shown(3, "Câu 2 / 2");
+    expect(button("Kiểm tra")).toBeDisabled();
   });
 
   it("when the deleted question was the last unsolved one, the last question opens and completes the lesson", async () => {

@@ -34,6 +34,8 @@
 //   [T21] failure: a failed continue read shows the course page's retry state (AC9)
 //   [T22] persistence, layout: at 375px the mobile menu opened after a completion in another tab shows its mark (AC6)
 //   [T23] persistence: after a completion moves to the next lesson, that lesson's button is enabled and saves
+//   [T24] [T25] persistence: the browser's Back to a quiz left by a link resumes it, or shows it completed, instead of
+//       the page Next cached before the answer (TM-U15 AC5, AC6)
 import type { Locator, Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../helpers/e2e-env";
 import { authFile } from "./accounts";
@@ -546,16 +548,37 @@ test.describe("lesson completion", () => {
     const ids = [first.id, second.id];
     const lessonUrl = `/learn/${fixture.slug}/${fixture.lessonSlug}`;
     const browserRequests = watchLearningRequests(page.context());
+    // The page records its own copy of each action's answer: React closes the response once it has the value, and the
+    // browser may drop the body before Playwright can read it.
+    await page.addInitScript(() => {
+      const send = window.fetch;
+      const bodies: string[] = [];
+      Object.assign(window, { postBodies: bodies });
+      window.fetch = async (input, init) => {
+        const response = await send(input, init);
+        if (init?.method === "POST")
+          void response
+            .clone()
+            .text()
+            .then((body) => bodies.push(body));
+        return response;
+      };
+    });
+    const gradedBodies = () =>
+      page.evaluate(() =>
+        (window as unknown as { postBodies: string[] }).postBodies.filter(
+          (body) => /"correct":(true|false)/.test(body),
+        ),
+      );
     const pick = async (question: typeof first, option: number) => {
       await page.getByText(question.options[option], { exact: true }).click();
-      const [response] = await Promise.all([
-        page.waitForResponse(
-          (candidate) => candidate.request().method() === "POST",
-        ),
-        page.getByRole("button", { name: "Kiểm tra" }).click(),
-      ]);
+      const before = (await gradedBodies()).length;
+      await page.getByRole("button", { name: "Kiểm tra" }).click();
+      await expect
+        .poll(async () => (await gradedBodies()).length)
+        .toBe(before + 1);
       // Not even the answer to a wrong try tells the key or the explanation (AC1).
-      const body = await response.text();
+      const body = (await gradedBodies())[before];
       expect(body).not.toContain(question.explanation);
       expect(body).not.toMatch(/correct_?answer/i);
     };
@@ -628,6 +651,59 @@ test.describe("lesson completion", () => {
     ]);
     expect(await studentProgressOf(fixture.lessonId)).toBe(1);
     expect(browserRequests()).toEqual([]);
+  });
+
+  test.describe("a quiz left by a link and opened again with the browser's Back", () => {
+    const open = async (page: Page) => {
+      const fixture = await createLearningCourseFixture(2);
+      const lessonUrl = `/learn/${fixture.slug}/${fixture.lessonSlug}`;
+      await page.goto(`${lessonUrl}/quiz`);
+      return { questions: fixture.questions, lessonUrl };
+    };
+    const solve = async (
+      page: Page,
+      question: { options: string[]; correct: number },
+    ) => {
+      await page
+        .getByText(question.options[question.correct], { exact: true })
+        .click();
+      await page.getByRole("button", { name: "Kiểm tra" }).click();
+    };
+    // The link and Back are navigations inside the app, so Next answers Back from its own cache.
+    const leaveAndReturn = async (page: Page, lessonUrl: string) => {
+      await page.getByRole("link", { name: /Quay lại bài học/ }).click();
+      await expect(page).toHaveURL(new RegExp(`${lessonUrl}$`));
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${lessonUrl}/quiz$`));
+    };
+
+    test("[T24] resumes at the second question after the first was solved", async ({
+      page,
+    }) => {
+      const { questions, lessonUrl } = await open(page);
+      await solve(page, questions[0]);
+      await expect(
+        page.getByRole("button", { name: "Câu tiếp theo" }),
+      ).toBeVisible();
+      await leaveAndReturn(page, lessonUrl);
+      await expect(page.getByText("Câu 2 / 2")).toBeVisible();
+      await expect(page.getByText(questions[1].question)).toBeVisible();
+    });
+
+    test("[T25] shows the completed state after the last right answer, without its finish button pressed", async ({
+      page,
+    }) => {
+      const { questions, lessonUrl } = await open(page);
+      await solve(page, questions[0]);
+      await page.getByRole("button", { name: "Câu tiếp theo" }).click();
+      await solve(page, questions[1]);
+      await expect(
+        page.getByRole("button", { name: "Hoàn thành bài học" }),
+      ).toBeVisible();
+      await leaveAndReturn(page, lessonUrl);
+      await expect(page.getByText("Xuất sắc!")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Làm lại" })).toBeVisible();
+    });
   });
 
   test("[T14] completing the last lesson of a course without exercises saves the progress and reaches the finish page", async ({

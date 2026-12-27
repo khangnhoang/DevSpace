@@ -4,6 +4,14 @@ Problems that no open program owns. This is not a program: it has no plan and no
 
 ## Open
 
+### BL-P22: the quiz answer options cannot be reached or read from the keyboard
+
+- Status: Open (2026-12-28, found by the independent diff review of TM-U15 PR 1; it existed before TM-U15, which did not change it).
+- Problem: a learner who uses a keyboard or a screen reader cannot pick an answer in a lesson quiz. Each option is a clickable `div`: it takes no focus, ignores Enter and Space, and has no role or selected state, so only its color shows which one is chosen.
+- Evidence: `app/components/Quiz.tsx` renders the options with `onClick` on a `div` that has no `role`, `tabIndex` or `aria-*` attribute.
+- Direction: a task of the [ui-ux](../programs/ui-ux/README.md) program makes the options one radio group (native radios or the equivalent roles and keys) and keeps the current look.
+- Exit condition: a learner can choose and send an answer with the keyboard alone, and a screen reader announces each option, the chosen one and the result.
+
 ### BL-P21: lesson and course slugs accept any text and break the learner URLs
 
 - Status: Open (2026-12-09, found by Codex in TM-U13 diff round 9; outside TM-U13, which only encodes the slugs in the completion navigations). Lesson slugs fixed on 2026-12-25 (`a70c9e9`); course slugs and the format rule remain.

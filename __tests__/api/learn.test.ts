@@ -362,7 +362,7 @@ describe("the answers of an enrolled learner and an admin (AC4)", () => {
     expect(body.video_url).toBeNull();
   });
 
-  it("[AC4] the quiz route gives the verdict, the lesson's id, title and slug and the outline, with no private column", async () => {
+  it("[AC4] the quiz route gives the verdict, the lesson's id, title and slug, its questions and the outline, with no private column", async () => {
     const response = await get(
       lessonPath(course, slugs.second, "quiz"),
       enrolled,
@@ -372,11 +372,14 @@ describe("the answers of an enrolled learner and an admin (AC4)", () => {
     expect(text).not.toContain("secret content");
     expect(text).not.toContain("video_url");
     const body = JSON.parse(text);
+    // The questions themselves are the subject of quiz.test.ts.
     expect(Object.keys(body).sort()).toEqual([
       "chapters",
+      "completed",
       "course",
       "isAdmin",
       "lesson",
+      "questions",
       "user",
     ]);
     expect(Object.keys(body.lesson).sort()).toEqual(["id", "slug", "title"]);
@@ -476,6 +479,7 @@ describe("the routes are not public (G6)", () => {
         "POST /api/learn/notes/delete false",
         // TM-U13: the progress write is a session route too.
         "POST /api/learn/progress false",
+        "POST /api/learn/quiz/answer false",
       ]);
     }
   });
@@ -487,6 +491,7 @@ describe("the routes are not public (G6)", () => {
       "GET /api/learn/quiz",
       "GET /api/learn/progress",
       "POST /api/learn/progress",
+      "POST /api/learn/quiz/answer",
       "POST /api/enrollments",
       "GET /api/courses/:id/me",
       "GET /api/courses/:id/continue",

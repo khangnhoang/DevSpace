@@ -1,107 +1,212 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { completeQuiz } from "@/app/action/progress";
+import { submitQuizAnswer } from "@/app/action/progress";
 import { announceProgressSaved } from "@/lib/progress-events";
-import { isCorrectAnswer } from "@/lib/quiz-answer";
-import { Check, ArrowRight, X, RotateCcw } from "lucide-react";
+import { Check, ArrowRight, Loader2, X, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
+// A question as the page may show it: never its answer, which only the API knows (TM-U15).
 export type QuizQuestion = {
   id: number;
   question: string;
   options: string[];
-  correctAnswer: string;
+  solved: boolean;
 };
 
 type Props = {
   questions: QuizQuestion[];
+  completed: boolean;
   lessonId: number;
   courseSlug: string;
   nextLessonPath: string | null;
 };
 
+const LETTERS = ["a", "b", "c", "d"] as const;
+type Letter = (typeof LETTERS)[number];
+
+// One pass through the quiz. It keeps its own copy of the questions: the page renders again after each right answer and
+// whenever Next decides to, and that must not move the learner off the question on screen.
+type Run = {
+  questions: QuizQuestion[];
+  // What this pass no longer asks: the solved questions, or in a redo the ones answered right since it started.
+  done: ReadonlySet<number>;
+  index: number;
+  redo: boolean;
+  view: "question" | "completed" | "leaving";
+};
+
+// The first question that is not done, -1 when every one is. A pass always stands on it, so it is the next one too.
+function firstOpen(questions: QuizQuestion[], done: ReadonlySet<number>) {
+  return questions.findIndex((question) => !done.has(question.id));
+}
+
+// With every question solved and the lesson not completed (an admin deleted the last unsolved one), the last question
+// opens, and a right answer to it completes the lesson.
+function startRun(questions: QuizQuestion[], completed: boolean): Run {
+  const done = new Set(questions.filter((q) => q.solved).map((q) => q.id));
+  const next = firstOpen(questions, done);
+  return {
+    questions,
+    done,
+    index: next === -1 ? questions.length - 1 : next,
+    redo: false,
+    view: completed ? "completed" : "question",
+  };
+}
+
+// The pass after the questions changed on the server. A redo goes on with the questions it has not asked yet.
+function resumeRun(
+  run: Run,
+  questions: QuizQuestion[],
+  completed: boolean,
+): Run {
+  if (!run.redo || !completed) return startRun(questions, completed);
+  const next = firstOpen(questions, run.done);
+  return next === -1
+    ? { ...run, questions, view: "completed" }
+    : { ...run, questions, index: next };
+}
+
 export default function Quiz({
   questions,
+  completed,
   lessonId,
   courseSlug,
   nextLessonPath,
 }: Props) {
   const router = useRouter();
 
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [correct, setIsCorrect] = useState<boolean | null>(null);
-  const [isCompleted, setIsCompleted] = useState(false);
-  // Disables the last step's button while the completion is sent, so a second press cannot send it twice.
-  const [isSaving, setIsSaving] = useState(false);
-
-  if (!questions || questions.length === 0) {
-    return null;
+  const [run, setRun] = useState(() => startRun(questions, completed));
+  const [selectedOption, setSelectedOption] = useState<Letter | null>(null);
+  const [result, setResult] = useState<{
+    correct: boolean;
+    completed: boolean;
+  } | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
+  // State only disables the button at the next render; the ref stops a second press before that.
+  const checking = useRef(false);
+  const announced = useRef(completed);
+  const [isRefreshing, startRefresh] = useTransition();
+  // The questions on screen when a refresh was asked for. router.refresh() keeps this component's state, so the pass is
+  // rebuilt once other questions arrive. It waits for that refresh to end: one asked for earlier may arrive before it,
+  // with the questions as they were.
+  const [refreshedFrom, setRefreshedFrom] = useState<QuizQuestion[] | null>(
+    null,
+  );
+  if (refreshedFrom && !isRefreshing && questions !== refreshedFrom) {
+    setRefreshedFrom(null);
+    setRun(resumeRun(run, questions, completed));
+    setSelectedOption(null);
+    setResult(null);
   }
 
-  const currentQuestion = questions[currentIndex];
-  const isLastQuestion = currentIndex === questions.length - 1;
+  const isBusy = isChecking || isRefreshing;
+  const currentQuestion = run.questions[run.index];
+  const correct = result?.correct ?? null;
+  // The API decides the completion. A redo also has to reach its own last question.
+  const isFinished =
+    result?.correct === true &&
+    result.completed &&
+    (!run.redo || firstOpen(run.questions, run.done) === -1);
 
   // --- 1. LOGIC NÚT BẤM ---
 
+  const refreshQuestions = () => {
+    setRefreshedFrom(questions);
+    startRefresh(() => router.refresh());
+  };
+
+  const showQuestion = (next: Run) => {
+    setRun(next);
+    setResult(null); // Ẩn bảng kết quả
+    setSelectedOption(null); // Reset lựa chọn
+  };
+
   const handleTryAgain = () => {
-    setIsCorrect(null); // Ẩn bảng kết quả
+    setResult(null); // Ẩn bảng kết quả
     setSelectedOption(null); // Reset lựa chọn để user chọn lại
   };
 
-  const handleNextQuestion = async () => {
-    if (isLastQuestion) {
-      setIsSaving(true);
-      let saved = false;
-      try {
-        // The user is the session's; the server action forwards to the API (TM-U13).
-        const result = await completeQuiz(lessonId);
-        saved = !("error" in result);
-      } catch {
-        saved = false;
-      } finally {
-        setIsSaving(false);
-      }
-      // A failed save keeps the last question and its button, so a second press saves and moves on (TM-U13 AC9).
-      if (!saved) {
-        toast.error("Có lỗi khi lưu tiến độ");
-        return;
-      }
+  const handleRedo = () =>
+    showQuestion({
+      questions,
+      done: new Set(),
+      index: 0,
+      redo: true,
+      view: "question",
+    });
 
-      setIsCompleted(true);
-      announceProgressSaved({ courseSlug, lessonId });
+  const handleNextQuestion = () => {
+    if (isFinished) {
+      // The completion was saved with the last right answer; this only shows it and moves on.
+      setRun({ ...run, view: "leaving" });
       toast("Chúc mừng! Bạn đã hoàn thành tất cả bài tập 🎉");
-      router.refresh();
       setTimeout(() => {
         router.push(nextLessonPath || "/");
       }, 1500);
       return;
     }
-
-    // Chuyển sang câu tiếp theo
-    setCurrentIndex((prev) => prev + 1);
-    setIsCorrect(null); // Ẩn bảng kết quả
-    setSelectedOption(null); // Reset lựa chọn
+    const next = firstOpen(run.questions, run.done);
+    // Nothing left here but no completion: a question was added since the page loaded.
+    if (next === -1) refreshQuestions();
+    else showQuestion({ ...run, index: next });
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (selectedOption === null) {
       toast("Vui lòng chọn đáp án trước khi gửi!");
       return;
     }
-
-    const currentCorrectAnswer = currentQuestion.correctAnswer;
-    if (isCorrectAnswer(selectedOption, currentCorrectAnswer)) {
-      setIsCorrect(true);
-      toast.success("Chính xác!");
-    } else {
-      setIsCorrect(false);
-      toast.error("Sai rồi, thử lại nhé");
+    if (checking.current) return;
+    checking.current = true;
+    // A refresh that brought nothing must not rebuild the pass while this answer is on its way.
+    setRefreshedFrom(null);
+    setIsChecking(true);
+    let answer: Awaited<ReturnType<typeof submitQuizAnswer>>;
+    try {
+      answer = await submitQuizAnswer(currentQuestion.id, selectedOption);
+    } catch {
+      answer = { error: "Không thể chấm câu trả lời. Vui lòng thử lại." };
+    } finally {
+      checking.current = false;
+      setIsChecking(false);
     }
+
+    // A failure is neither right nor wrong: the question and the choice stay, so the learner can press again.
+    if ("error" in answer) {
+      toast.error(answer.error);
+      return;
+    }
+    if ("missing" in answer) {
+      toast("Câu hỏi này không còn nữa, đang tải lại bài tập...");
+      refreshQuestions();
+      return;
+    }
+
+    if (answer.completed && !announced.current) {
+      announced.current = true;
+      announceProgressSaved({ courseSlug, lessonId });
+    }
+    setResult(answer);
+    if (!answer.correct) {
+      toast.error("Sai rồi, thử lại nhé");
+      return;
+    }
+    toast.success("Chính xác!");
+    const done = new Set(run.done).add(currentQuestion.id);
+    setRun({ ...run, done });
+    if (!answer.completed && firstOpen(run.questions, done) === -1) {
+      refreshQuestions();
+      return;
+    }
+    // Back and forward show the page Next cached, whatever its age. A refresh replaces it, so a learner who leaves now
+    // and comes back resumes after this answer. Nothing on screen waits for it.
+    router.refresh();
   };
 
-  if (isCompleted) {
+  if (run.view !== "question") {
     return (
       <div className="p-8 bg-green-50 border border-green-200 rounded-xl text-center animate-in fade-in zoom-in">
         <div className="flex justify-center mb-4">
@@ -113,29 +218,35 @@ export default function Quiz({
         <p className="text-green-700">
           Bạn đã hoàn thành bài tập của bài học này.
         </p>
-        {nextLessonPath && (
+        {run.view === "leaving" && nextLessonPath && (
           <p className="text-sm text-green-600 mt-2">
             Đang chuyển sang bài tiếp theo...
           </p>
+        )}
+        {run.view === "completed" && (
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              onClick={handleRedo}
+              className="flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 transition-all cursor-pointer"
+            >
+              <RotateCcw size={18} />
+              Làm lại
+            </button>
+            {nextLessonPath && (
+              <Link
+                href={nextLessonPath}
+                className="flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold text-white bg-green-700 hover:bg-green-800 shadow-md transition-all"
+              >
+                Bài tiếp theo
+                <ArrowRight size={18} />
+              </Link>
+            )}
+          </div>
         )}
       </div>
     );
   }
 
-  if (questions.length === 0)
-    return (
-      <div className="text-white p-10 text-center">
-        <p className="text-2xl mb-4">📭 Bài học này chưa có câu hỏi nào.</p>
-        <button
-          onClick={() => router.back()}
-          className="text-blue-400 hover:underline"
-        >
-          Quay về bài học
-        </button>
-      </div>
-    );
-
-  // Bảo vệ: Nếu currentIndex vượt quá mảng (hiếm gặp)
   if (!currentQuestion) return null;
 
   return (
@@ -143,7 +254,7 @@ export default function Quiz({
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-2xl font-bold text-gray-900">Bài tập thực hành</h2>
         <span className="text-sm font-medium px-3 py-1 bg-gray-100 rounded-full text-gray-600">
-          Câu {currentIndex + 1} / {questions.length}
+          Câu {run.index + 1} / {run.questions.length}
         </span>
       </div>
 
@@ -158,7 +269,7 @@ export default function Quiz({
         {/* Các lựa chọn */}
         <div className="p-6 flex flex-col gap-3">
           {currentQuestion.options.map((opt, i) => {
-            const value = ["a", "b", "c", "d"][i];
+            const value = LETTERS[i];
             const isSelected = selectedOption === value;
 
             // Logic màu sắc:
@@ -182,7 +293,9 @@ export default function Quiz({
             return (
               <div
                 key={i}
-                onClick={() => correct === null && setSelectedOption(value)}
+                onClick={() =>
+                  correct === null && !isBusy && setSelectedOption(value)
+                }
                 className={`
                   relative flex items-center p-4 border rounded-lg cursor-pointer transition-all duration-200
                   ${containerClass}
@@ -224,14 +337,26 @@ export default function Quiz({
           {correct === null ? (
             <button
               onClick={handleSubmit}
-              disabled={!selectedOption}
-              className={`px-6 py-2.5 rounded-lg font-semibold transition-all ${
-                selectedOption
-                  ? "bg-blue-600 text-white hover:bg-blue-700 shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
-                  : "bg-gray-200 text-gray-400 cursor-not-allowed"
-              } ${!selectedOption ? "" : "cursor-pointer"}`}
+              disabled={!selectedOption || isBusy}
+              className={`flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold transition-all ${
+                isBusy
+                  ? "bg-blue-600 text-white opacity-60"
+                  : selectedOption
+                    ? "bg-blue-600 text-white hover:bg-blue-700 shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
+                    : "bg-gray-200 text-gray-400 cursor-not-allowed"
+              } ${!selectedOption || isBusy ? "" : "cursor-pointer"}`}
             >
-              Kiểm tra
+              {isBusy && (
+                <Loader2
+                  size={18}
+                  className="animate-spin motion-reduce:animate-none"
+                />
+              )}
+              {isRefreshing
+                ? "Đang tải lại..."
+                : isChecking
+                  ? "Đang kiểm tra..."
+                  : "Kiểm tra"}
             </button>
           ) : (
             <>
@@ -248,10 +373,10 @@ export default function Quiz({
               {correct && (
                 <button
                   onClick={handleNextQuestion}
-                  disabled={isSaving}
+                  disabled={isRefreshing}
                   className="flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold text-white bg-green-600 enabled:hover:bg-green-700 disabled:cursor-default disabled:opacity-60 shadow-md transition-all animate-in fade-in slide-in-from-right-2"
                 >
-                  {isLastQuestion ? "Hoàn thành bài học" : "Câu tiếp theo"}
+                  {isFinished ? "Hoàn thành bài học" : "Câu tiếp theo"}
                   <ArrowRight size={18} />
                 </button>
               )}

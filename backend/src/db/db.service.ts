@@ -6,6 +6,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 import { ProbeCache } from "../common/probe-cache";
 import { ServerEnv } from "../common/env";
@@ -24,13 +25,16 @@ export const PROBE_WINDOW_MS = 10_000;
 // The API must never run with owner rights (ADR 0008 D7, plan G3). A different user is a fatal configuration error.
 export class DatabaseIdentityError extends Error {}
 
-export type Db = NodePgDatabase<typeof schema>;
+type Database = NodePgDatabase<typeof schema>;
+// Without Drizzle's own `transaction`: a transaction goes through `DbService.transaction`.
+export type Db = Omit<Database, "transaction">;
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Check = "verified" | "unreachable";
 
 @Injectable()
 export class DbService implements OnModuleDestroy {
-  // Private, both of them: a query goes through `connection()`, which returns the Drizzle instance only after the role
-  // was verified, and the probe verifies first.
+  // Private, both of them: a query goes through `connection()` or `transaction()`, which use the pool only after the
+  // role was verified, and the probe verifies first.
   private readonly pool: Pool;
   private readonly db: Db;
   private readonly logger = new Logger(DbService.name);
@@ -41,6 +45,11 @@ export class DbService implements OnModuleDestroy {
   constructor(@Inject(SERVER_ENV) env: ServerEnv) {
     this.pool = new Pool(poolConfig(env.databaseUrl));
     this.db = drizzle({ client: this.pool, schema });
+    // A client that a transaction holds has no listener of the pool, so a connection the database or the pooler ends
+    // there would end the process. The running query rejects as well, so its caller reports the failure.
+    this.pool.on("connect", (client) => {
+      client.on("error", () => {});
+    });
     // An idle client that the pooler closes emits here; without a listener Node would end the process.
     this.pool.on("error", (error: Error & { code?: string }) => {
       this.logger.warn(
@@ -108,12 +117,50 @@ export class DbService implements OnModuleDestroy {
     }
   }
 
-  // The only way to query. Unverified means verified first; a database that cannot be asked is a 503 with no detail.
+  // The only way to query outside a transaction. Unverified means verified first; a database that cannot be asked is a
+  // 503 with no detail.
   async connection(): Promise<Db> {
     if ((await this.checked()) === "unreachable") {
       throw new ServiceUnavailableException();
     }
     return this.db;
+  }
+
+  // The only way to run a transaction. Drizzle's own `transaction` on the pool sends `begin` before the `try` that
+  // releases its client, so each `begin` that failed would take one of the pool's connections for good. Here the client
+  // is checked out and released by this function, whatever fails.
+  async transaction<T>(
+    work: (tx: Transaction) => Promise<T>,
+    config?: PgTransactionConfig,
+  ): Promise<T> {
+    await this.connection();
+    const client = await this.pool.connect();
+    // The error of `work`, which Drizzle replaces with the rollback's when that fails too.
+    let failure: { error: unknown } | undefined;
+    // True unless the transaction is known to be over: the pool drops a dead connection by itself, but it would hand out
+    // a live one whose rollback failed, still inside the transaction.
+    let broken = true;
+    try {
+      const result = await drizzle({ client, schema }).transaction(
+        async (tx) => {
+          try {
+            return await work(tx);
+          } catch (error) {
+            failure = { error };
+            throw error;
+          }
+        },
+        config,
+      );
+      broken = false;
+      return result;
+    } catch (error) {
+      // The same error back means that the rollback succeeded.
+      if (failure?.error === error) broken = false;
+      throw failure ? failure.error : error;
+    } finally {
+      client.release(broken);
+    }
   }
 
   // `select 1` through the pool, shared between callers and kept for the window. False carries no detail.

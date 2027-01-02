@@ -35,8 +35,19 @@ Doc shape (master plan, detail plan, progress, problems) belongs to `program-doc
 - No git action on a plan unless the Owner asked for it. By default a plan is not committed at all.
 - If the Owner granted a commit, commit the plan only after its review passes (self-review, plus Codex PASS when the work is gated or requested). Review rounds run on the uncommitted file; give Codex the working-tree file and a `git diff` against the last committed revision. Keep fixes uncommitted until the pass.
 - For formal plans, plan approval and implementation permission are separate Owner grants, and so are the git, remote and hosted grants owned by `AGENTS.md` section 4. A review verdict grants none of them (`docs/agent-loops.md`, Precedence). A clear current instruction may state the behavior and grant implementation in one turn.
-- For planned execution, after self-review and any required Codex PASS, Main summarizes in chat what the Owner must read in the plan (the Owner decisions, the binding Spec items, the risks), then asks for missing grants in this order: approve the plan, commit the plan (only when the plan is a file), implement, following `AGENTS.md` section 6 (Asking decisions).
+- For planned execution, after self-review and any required Codex PASS, Main summarizes the plan in chat (Plan summary), then asks for missing grants in this order: approve the plan, commit the plan (only when the plan is a file), implement, following `AGENTS.md` section 6 (Asking decisions).
 - A PR split is an approval boundary, not a git operation.
+
+## Plan summary
+
+Every chat summary of a plan, after its review or when the Owner asks for one, uses these four headings in this order:
+
+1. **Yêu cầu**: the problem today, the outcome, the Owner decisions and what is out of scope.
+2. **Phương án**: how it will work and what changes, from the binding Spec.
+3. **Thứ tự**: the PRs or steps in order, with who does what and each point that waits for the Owner.
+4. **Những thứ nên biết**: risks, accepted trade-offs, what cannot be undone, and what is not verified yet.
+
+Keep it short and in plain words, link the plan file, and put any question to the Owner after the fourth part.
 
 ## Planning a program
 

@@ -1,13 +1,11 @@
 import { redirect } from "next/navigation";
 import { getQuiz } from "@/lib/learn.server";
 import { learnOutcome } from "@/lib/learn-api";
-import { createSupabaseServerClient } from "@/lib/supabase.server";
 import NotFoundLesson from "@/app/components/NotFoundLesson";
 import LessonUnavailable from "@/app/components/LessonUnavailable";
-import Quiz, { QuizQuestion } from "@/app/components/Quiz";
+import Quiz from "@/app/components/Quiz";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import type { DBExercise } from "@/lib/types";
 
 interface Props {
   params: Promise<{ course: string; slug: string }>;
@@ -16,7 +14,8 @@ interface Props {
 export default async function QuizPage({ params }: Props) {
   const { course, slug } = await params;
 
-  // 1. The API gates (signed in, enrolled or admin, lesson in this course) and returns the lesson and the outline.
+  // 1. The API gates (signed in, enrolled or admin, lesson in this course) and returns the lesson, its
+  // questions without their answers, the caller's own state and the outline (TM-U15).
   const read = await getQuiz(course, slug);
   const outcome = learnOutcome(read, course);
   if (outcome) {
@@ -25,19 +24,9 @@ export default async function QuizPage({ params }: Props) {
     return <LessonUnavailable />;
   }
   if (read.status !== "ok") return <LessonUnavailable />;
-  const { lesson } = read.data;
+  const { lesson, questions, completed } = read.data;
 
-  // 2. Bài tập: the lesson id comes from the API's answer, the read stays with the caller's session until TM-U15.
-  const supabase = await createSupabaseServerClient();
-
-  // 3. Lấy bài tập (RLS cho phép vì đã enroll / admin)
-  const { data: exercisesRaw } = await supabase
-    .from("exercises")
-    .select("*")
-    .eq("lesson_id", lesson.id)
-    .order("id", { ascending: true });
-
-  if (!exercisesRaw || exercisesRaw.length === 0) {
+  if (questions.length === 0) {
     return (
       <div className="p-8 min-h-screen w-full bg-gray-50 pt-16 flex flex-col items-center justify-center">
         <div className="text-center">
@@ -58,14 +47,7 @@ export default async function QuizPage({ params }: Props) {
     );
   }
 
-  const quizQuestions: QuizQuestion[] = exercisesRaw.map((ex: DBExercise) => ({
-    id: ex.id,
-    question: ex.question,
-    options: [ex.option_a, ex.option_b, ex.option_c, ex.option_d],
-    correctAnswer: ex.correct_answer,
-  }));
-
-  // 4. Logic bài tiếp theo
+  // 2. Logic bài tiếp theo
   const allLessons = read.data.chapters.flatMap((chapter) => chapter.lessons);
   const currentIndex = allLessons.findIndex((i) => i.id === lesson.id);
   const nextLesson =
@@ -99,9 +81,11 @@ export default async function QuizPage({ params }: Props) {
           </p>
         </div>
 
-        {/* Component Quiz tái sử dụng */}
+        {/* Component Quiz tái sử dụng. It holds its place in the questions, which must not reach another lesson's. */}
         <Quiz
-          questions={quizQuestions}
+          key={lesson.id}
+          questions={questions}
+          completed={completed}
           lessonId={lesson.id}
           courseSlug={course}
           nextLessonPath={nextLessonPath}

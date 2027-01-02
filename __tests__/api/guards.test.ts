@@ -79,6 +79,7 @@ describe("default deny (AC5)", () => {
       { method: "GET", path: "/api/learn/progress", public: false },
       { method: "POST", path: "/api/learn/progress", public: false },
       { method: "GET", path: "/api/learn/quiz", public: false },
+      { method: "POST", path: "/api/learn/quiz/answer", public: false },
       { method: "GET", path: "/api/profile/courses", public: false },
       { method: "GET", path: "/api/profile/me", public: false },
       { method: "POST", path: "/api/profile/me", public: false },
@@ -102,6 +103,7 @@ describe("default deny (AC5)", () => {
       "POST /api/learn/notes",
       "POST /api/learn/notes/delete",
       "POST /api/learn/progress",
+      "POST /api/learn/quiz/answer",
       "POST /api/profile/me",
     ]);
   });

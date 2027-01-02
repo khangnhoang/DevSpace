@@ -40,8 +40,8 @@ import { enrollCourse } from "@/app/action/enroll";
 import { getContinueLesson, getMyCourseState } from "@/app/action/my-courses";
 import {
   completeLesson,
-  completeQuiz,
   getCourseProgress,
+  submitQuizAnswer,
 } from "@/app/action/progress";
 import { generateQuizFromContent } from "@/app/action/gemini";
 import { markAsRead } from "@/app/action/get-notifications";
@@ -124,7 +124,11 @@ describe("the progress and course-state actions", () => {
   it.each([
     ["completeLesson", () => completeLesson("3" as unknown as number)],
     ["completeLesson", () => completeLesson(0)],
-    ["completeQuiz", () => completeQuiz(1.5)],
+    ["submitQuizAnswer", () => submitQuizAnswer(1.5, "a")],
+    ["submitQuizAnswer", () => submitQuizAnswer("3" as unknown as number, "a")],
+    ["submitQuizAnswer", () => submitQuizAnswer(3, "e")],
+    ["submitQuizAnswer", () => submitQuizAnswer(3, "A")],
+    ["submitQuizAnswer", () => submitQuizAnswer(3, null as unknown as string)],
     ["getMyCourseState", () => getMyCourseState(-1)],
     ["getContinueLesson", () => getContinueLesson(null as unknown as number)],
     ["getCourseProgress", () => getCourseProgress("")],
@@ -149,13 +153,28 @@ describe("the progress and course-state actions", () => {
       lessonId: 4,
       via: "lesson",
     });
+  });
+
+  // TM-U15: the API grades; the action forwards the question and the letter, and passes on two flags only.
+  it("submitQuizAnswer sends the question and the letter only, and returns only whether it is right and completed", async () => {
     mocks.apiFetch.mockResolvedValue(
-      Response.json({ saved: true, hasExercise: true }),
+      Response.json({ correct: false, completed: false, correctAnswer: "c" }),
     );
-    expect(await completeQuiz(4)).toEqual({ success: true });
-    expect(JSON.parse(mocks.apiFetch.mock.calls[1][1].body)).toEqual({
-      lessonId: 4,
-      via: "quiz",
+    expect(await submitQuizAnswer(7, "b")).toEqual({
+      correct: false,
+      completed: false,
+    });
+    const [path, request] = mocks.apiFetch.mock.calls[0];
+    expect(path).toBe("/api/learn/quiz/answer");
+    expect(request).toMatchObject({ method: "POST" });
+    expect(JSON.parse(request.body)).toEqual({ exerciseId: 7, answer: "b" });
+  });
+
+  it("submitQuizAnswer reads a malformed 200 as a failure, never as a wrong answer", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.apiFetch.mockResolvedValue(Response.json({ completed: true }));
+    expect(await submitQuizAnswer(7, "b")).toEqual({
+      error: "Không thể chấm câu trả lời. Vui lòng thử lại.",
     });
   });
 });

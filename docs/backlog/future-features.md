@@ -14,6 +14,12 @@ Direction the Owner has set that is outside the current scope. Work that is in s
 - Direction: stage the Vercel production build and keep the current frontend live until it is ready and Railway serves the required API version and passes a smoke check of the new endpoints. Apply the gate to frontend releases with a new backend dependency, including features added after the migration. Verify that the gate holds `devspace-lms.vercel.app` on the current Vercel plan, including when Railway is late or fails. Review [ADR 0008](../adr/0008-backend-architecture-and-hosting.md) before changing rollout policy.
 - Target program: none yet.
 
+## BL-F14: Show a question's explanation after a right answer
+
+- Status: Deferred (Owner, 2026-12-25, techstack-migration TM-U15 decision D3).
+- Direction: admins write an `explanation` for each quiz question and no learner screen shows it. After TM-U15 the grading endpoint could return it once the question is solved, never before, with a small block under the feedback; it needs a grant of that column to `devspace_api`.
+- Target program: none yet.
+
 ## Closed
 
 - BL-F6 — Moved to [quality-engineering](../programs/quality-engineering/future-features.md)

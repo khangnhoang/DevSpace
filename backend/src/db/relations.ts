@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { chapters, comments, coupons, courses, enrollments, exercises, instructors, lessons, notes, notifications, payments, profiles, reviews, userProgress, usersInAuth } from "./schema";
+import { chapters, comments, coupons, courses, enrollments, exercises, instructors, lessons, notes, notifications, payments, profiles, quizAnswers, reviews, userProgress, usersInAuth } from "./schema";
 
 export const chaptersRelations = relations(chapters, ({one, many}) => ({
 	course: one(courses, {
@@ -47,11 +47,12 @@ export const enrollmentsRelations = relations(enrollments, ({one}) => ({
 	}),
 }));
 
-export const exercisesRelations = relations(exercises, ({one}) => ({
+export const exercisesRelations = relations(exercises, ({one, many}) => ({
 	lesson: one(lessons, {
 		fields: [exercises.lessonId],
 		references: [lessons.id]
 	}),
+	quizAnswers: many(quizAnswers),
 }));
 
 export const instructorsRelations = relations(instructors, ({one, many}) => ({
@@ -126,6 +127,17 @@ export const profilesRelations = relations(profiles, ({one, many}) => ({
 	}),
 }));
 
+export const quizAnswersRelations = relations(quizAnswers, ({one}) => ({
+	exercise: one(exercises, {
+		fields: [quizAnswers.exerciseId],
+		references: [exercises.id]
+	}),
+	usersInAuth: one(usersInAuth, {
+		fields: [quizAnswers.userId],
+		references: [usersInAuth.id]
+	}),
+}));
+
 export const reviewsRelations = relations(reviews, ({one}) => ({
 	course: one(courses, {
 		fields: [reviews.courseId],
@@ -159,5 +171,6 @@ export const usersInAuthRelations = relations(usersInAuth, ({many}) => ({
 	}),
 	payments: many(payments),
 	profiles: many(profiles),
+	quizAnswers: many(quizAnswers),
 	userProgresses: many(userProgress),
 }));

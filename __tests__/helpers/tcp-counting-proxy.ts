@@ -7,6 +7,10 @@ export type CountingProxy = {
   port: number;
   statements: string[];
   connections(): number;
+  // While set, a statement that matches is recorded and its connection cut before the database receives it.
+  cutOn: RegExp | null;
+  // While set, this text reaches the database misspelled, so the statement fails on a connection that stays open.
+  misspell: string | null;
   close(): Promise<void>;
 };
 
@@ -54,6 +58,10 @@ export async function startCountingProxy(
   const statements: string[] = [];
   const sockets = new Set<Socket>();
   let connections = 0;
+  const control: Pick<CountingProxy, "cutOn" | "misspell"> = {
+    cutOn: null,
+    misspell: null,
+  };
   const server: Server = createServer((client) => {
     connections += 1;
     const upstream = connect(target.port, target.host);
@@ -61,19 +69,29 @@ export async function startCountingProxy(
     sockets.add(upstream);
     const state = { started: false };
     let pending: Buffer = Buffer.alloc(0);
-    client.on("data", (chunk: Buffer) => {
-      pending = frontendStatements(
-        Buffer.concat([pending, chunk]),
-        state,
-        statements,
-      );
-      upstream.write(chunk);
-    });
-    upstream.on("data", (chunk: Buffer) => client.write(chunk));
     const end = () => {
       client.destroy();
       upstream.destroy();
     };
+    client.on("data", (chunk: Buffer) => {
+      const sent: string[] = [];
+      pending = frontendStatements(
+        Buffer.concat([pending, chunk]),
+        state,
+        sent,
+      );
+      statements.push(...sent);
+      const { cutOn } = control;
+      if (cutOn && sent.some((statement) => cutOn.test(statement))) {
+        end();
+        return;
+      }
+      const at = control.misspell ? chunk.indexOf(control.misspell) : -1;
+      // The same length, so the message framing stays valid.
+      if (at >= 0) chunk.write("x", at);
+      upstream.write(chunk);
+    });
+    upstream.on("data", (chunk: Buffer) => client.write(chunk));
     client.on("error", end);
     upstream.on("error", end);
     client.on("close", end);
@@ -83,7 +101,7 @@ export async function startCountingProxy(
     server.listen(listenPort, "127.0.0.1", resolve),
   );
   const { port } = server.address() as { port: number };
-  return {
+  return Object.assign(control, {
     port,
     statements,
     connections: () => connections,
@@ -92,5 +110,5 @@ export async function startCountingProxy(
         for (const socket of sockets) socket.destroy();
         server.close(() => resolve());
       }),
-  };
+  });
 }

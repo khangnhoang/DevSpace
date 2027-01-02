@@ -56,6 +56,17 @@ export const quizAnswer = z.object({
     title: z.string(),
     slug: z.string(),
   }),
+  // TM-U15: whether the caller completed the lesson, and its questions with the options a to d in order. The answers
+  // are not here: an unknown key is stripped, so nothing the API might add reaches the page.
+  completed: z.boolean(),
+  questions: z.array(
+    z.object({
+      id: z.number().int(),
+      question: z.string(),
+      options: z.array(z.string()).length(4),
+      solved: z.boolean(),
+    }),
+  ),
   chapters: z.array(outlineChapter),
 });
 

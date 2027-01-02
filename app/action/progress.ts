@@ -7,20 +7,27 @@ import {
   completionResult,
   progressAnswer,
   progressWriteAnswer,
+  quizAnswerResult,
+  quizGradeAnswer,
   type CompletionResult,
+  type QuizAnswerResult,
 } from "@/lib/my-learning-api";
-import { learnProgressQuery, progressWrite } from "@/lib/schemas/learn";
+import {
+  learnProgressQuery,
+  progressWrite,
+  quizAnswerWrite,
+} from "@/lib/schemas/learn";
 import { parseFailure } from "@/lib/schemas/parse-failure";
 import { queryValue } from "@/lib/learn-api";
 
 // Progress writes and the sidebar's refetch through the API (TM-U13). The API takes the user from the session and
 // checks access to the lesson's own course (unit decision 1); these actions keep their own parse and forward.
 
-async function writeProgress(
+// The complete button of a lesson: a lesson with exercises saves nothing and reports them, so the button opens its quiz.
+export async function completeLesson(
   lessonId: number,
-  via: "lesson" | "quiz",
 ): Promise<CompletionResult> {
-  const parsed = progressWrite.safeParse({ lessonId, via });
+  const parsed = progressWrite.safeParse({ lessonId, via: "lesson" });
   if (!parsed.success) return { error: parseFailure(parsed.error) };
   return completionResult(
     await callApi(
@@ -38,17 +45,27 @@ async function writeProgress(
   );
 }
 
-// The complete button of a lesson: a lesson with exercises saves nothing and reports them, so the button opens its quiz.
-export async function completeLesson(lessonId: number) {
-  return writeProgress(lessonId, "lesson");
-}
-
-// The end of a lesson's quiz: saves the completion, ungraded until TM-U15 (TM-P6).
-export async function completeQuiz(
-  lessonId: number,
-): Promise<{ success: true } | { error: string }> {
-  const result = await writeProgress(lessonId, "quiz");
-  return "error" in result ? result : { success: true };
+// One answer of a lesson's quiz (TM-U15): the API grades it, stores it and completes the lesson with the last one.
+export async function submitQuizAnswer(
+  exerciseId: number,
+  answer: string,
+): Promise<QuizAnswerResult> {
+  const parsed = quizAnswerWrite.safeParse({ exerciseId, answer });
+  if (!parsed.success) return { error: parseFailure(parsed.error) };
+  return quizAnswerResult(
+    await callApi(
+      "quiz answer",
+      () =>
+        apiFetch("/api/learn/quiz/answer", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(parsed.data),
+        }),
+      quizGradeAnswer,
+      200,
+      unstable_rethrow,
+    ),
+  );
 }
 
 // The caller's completed lessons of a course, for the sidebar's refetch after a completion or a return to the tab.

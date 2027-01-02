@@ -12,6 +12,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { and, asc, eq, or, sql } from "drizzle-orm";
+import { databaseError } from "../db/database-error";
 import type { Db } from "../db/db.service";
 import { DbService } from "../db/db.service";
 import {
@@ -21,9 +22,11 @@ import {
   exercises,
   lessons,
   profiles,
+  quizAnswers,
   userProgress,
 } from "../db/schema";
 import { pickNextLesson } from "./lesson-order";
+import { isCorrectAnswer } from "./quiz-answer";
 
 export type LearnAccess = {
   user: { id: string };
@@ -219,12 +222,121 @@ export class LearnService {
         )
         .limit(2);
       if (found.length !== 1) throw new NotFoundException();
+      const lessonId = found[0].id;
+      // The columns are named one by one: `correct_answer` is readable by this role for grading and must never be
+      // selected here (TM-U15 G3).
+      const [questions, completion, outline] = await Promise.all([
+        db
+          .select({
+            id: exercises.id,
+            question: exercises.question,
+            optionA: exercises.optionA,
+            optionB: exercises.optionB,
+            optionC: exercises.optionC,
+            optionD: exercises.optionD,
+            solvedAt: quizAnswers.solvedAt,
+          })
+          .from(exercises)
+          .leftJoin(
+            quizAnswers,
+            and(
+              eq(quizAnswers.exerciseId, exercises.id),
+              eq(quizAnswers.userId, userId),
+            ),
+          )
+          .where(eq(exercises.lessonId, lessonId))
+          .orderBy(asc(exercises.id)),
+        db
+          .select({ lessonId: userProgress.lessonId })
+          .from(userProgress)
+          .where(
+            and(
+              eq(userProgress.userId, userId),
+              eq(userProgress.lessonId, lessonId),
+            ),
+          )
+          .limit(1),
+        this.outline(db, access.course.id),
+      ]);
       return {
         ...access,
         lesson: found[0],
-        chapters: await this.outline(db, access.course.id),
+        completed: completion.length > 0,
+        questions: questions.map((row) => ({
+          id: row.id,
+          question: row.question,
+          options: [row.optionA, row.optionB, row.optionC, row.optionD],
+          solved: row.solvedAt !== null,
+        })),
+        chapters: outline,
       };
     });
+  }
+
+  // One graded answer (TM-U15), in one transaction: the question, its lesson and that lesson's own course are looked up
+  // (404), the caller must be enrolled in or administer that course (403), and only then is the answer compared, stored
+  // and, when it solves the lesson's last question, the completion recorded. The answer says whether it is right and
+  // whether the caller's completion exists; the key and the row never leave this function (G1, G3).
+  async gradeAnswer(userId: string, exerciseId: number, answer: string) {
+    return this.guarded("quiz answer", () =>
+      this.db.transaction(
+        async (tx) => {
+          const question = await tx.execute<{
+            lessonId: string;
+            correctAnswer: string;
+            allowed: boolean;
+          }>(sql`
+            select e.lesson_id as "lessonId", e.correct_answer as "correctAnswer",
+              (exists (select 1 from public.enrollments n where n.course_id = l.course_id and n.user_id = ${userId})
+               or exists (select 1 from public.profiles p where p.id = ${userId} and p.role = 'admin')) as allowed
+            from public.exercises e join public.lessons l on l.id = e.lesson_id
+            where e.id = ${exerciseId}`);
+          if (!question.rows.length) throw new NotFoundException();
+          const { lessonId, correctAnswer, allowed } = question.rows[0];
+          if (!allowed) throw new ForbiddenException();
+          const correct = isCorrectAnswer(answer, correctAnswer);
+
+          // One learner's answers to one lesson are graded one after another. The lock, the upsert and the completion
+          // check must stay three statements: under read committed a statement's snapshot is taken before it waits, so
+          // a merged one would miss the row the other transaction just committed, and two last answers sent together
+          // would leave the lesson uncompleted (G2).
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${userId}::text || ':' || ${lessonId}::text, 0))`,
+          );
+          try {
+            await tx.execute(sql`
+              insert into public.quiz_answers as q (user_id, exercise_id, last_answer, solved_at)
+              values (${userId}, ${exerciseId}, ${answer}, case when ${correct}::boolean then now() end)
+              on conflict (user_id, exercise_id) do update set
+                last_answer = ${answer}, attempts = q.attempts + 1, updated_at = now(),
+                solved_at = case when ${correct}::boolean then coalesce(q.solved_at, now()) else q.solved_at end`);
+          } catch (error) {
+            // An admin deleted the question after the lookup.
+            const { code, constraint } = databaseError(error);
+            if (
+              code === "23503" &&
+              constraint === "quiz_answers_exercise_id_fkey"
+            )
+              throw new NotFoundException();
+            throw error;
+          }
+          if (correct) {
+            await tx.execute(sql`
+              insert into public.user_progress (user_id, lesson_id)
+              select ${userId}::uuid, ${lessonId}::bigint where not exists (
+                select 1 from public.exercises e where e.lesson_id = ${lessonId}::bigint and not exists (
+                  select 1 from public.quiz_answers q
+                  where q.exercise_id = e.id and q.user_id = ${userId} and q.solved_at is not null))
+              on conflict (user_id, lesson_id) do nothing`);
+          }
+          const completion = await tx.execute<{ completed: boolean }>(sql`
+            select exists (select 1 from public.user_progress
+              where user_id = ${userId} and lesson_id = ${lessonId}::bigint) as completed`);
+          return { correct, completed: completion.rows[0].completed };
+        },
+        { isolationLevel: "read committed" },
+      ),
+    );
   }
 
   // The caller's progress in a course for the sidebar and the lesson page (TM-U13), behind the same verdict as the
@@ -377,7 +489,7 @@ export class LearnService {
     } catch (error) {
       if (error instanceof HttpException) throw error;
       this.logger.error(
-        `${read} read failed (${(error as { code?: string }).code ?? "no code"})`,
+        `${read} read failed (${databaseError(error).code ?? "no code"})`,
       );
       throw new ServiceUnavailableException();
     }

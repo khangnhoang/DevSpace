@@ -178,6 +178,33 @@ export function completionResult(
   return { error: PROGRESS_MESSAGES.failed };
 }
 
+// One graded quiz answer (TM-U15): right or wrong, and whether the caller's completion of the lesson exists now.
+export const quizGradeAnswer = z.object({
+  correct: z.boolean(),
+  completed: z.boolean(),
+});
+
+// `missing` (404) is a question that no longer exists, so the quiz reloads its questions. Every other failure is an
+// error that says neither right nor wrong, and the learner can press again.
+export type QuizAnswerResult =
+  | { correct: boolean; completed: boolean }
+  | { missing: true }
+  | { error: string };
+
+export const QUIZ_ANSWER_FAILED =
+  "Không thể chấm câu trả lời. Vui lòng thử lại.";
+
+export function quizAnswerResult(
+  answer: ApiCall<{ correct: boolean; completed: boolean }>,
+): QuizAnswerResult {
+  if (answer.status === "ok") return answer.data;
+  if (answer.status === "refused" && answer.code === 401)
+    return { error: PROGRESS_MESSAGES.unauthenticated };
+  if (answer.status === "refused" && answer.code === 404)
+    return { missing: true };
+  return { error: QUIZ_ANSWER_FAILED };
+}
+
 // The course page's enrollment state. On that page 401 means "not signed in", which shows the enroll button (G3); any
 // other refusal or an outage is the page's access failure state with retry.
 export type CourseStateResult = { enrolled: boolean } | { error: string };

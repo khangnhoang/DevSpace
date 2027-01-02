@@ -54,15 +54,15 @@ export class LearnController {
     return this.learn.progressFor(user.id, course);
   }
 
-  // TM-U13: a lesson or quiz completion, 200 { saved, hasExercise }; 404 unknown lesson, 403 no access to its course,
-  // 409 a quiz completion of a lesson without exercises. The Next server is the only caller (decision 20).
+  // TM-U13: a lesson completion, 200 { saved, hasExercise }; 404 unknown lesson, 403 no access to its course. The Next
+  // server is the only caller (decision 20).
   @Post("progress")
   @HttpCode(200)
   recordProgress(
     @CurrentUser() user: SessionUser,
-    @Body(new ZodPipe(progressWrite)) { lessonId, via }: ProgressWrite,
+    @Body(new ZodPipe(progressWrite)) { lessonId }: ProgressWrite,
   ) {
-    return this.learn.recordProgress(user.id, lessonId, via);
+    return this.learn.recordProgress(user.id, lessonId);
   }
 
   // TM-U15: one graded answer, 200 { correct, completed }; 404 unknown question, 403 no access to its lesson's course.

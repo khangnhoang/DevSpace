@@ -7,7 +7,7 @@
 //   GET /api/profile/courses.
 // Data: minted users (a learner, another learner enrolled in the same course with different progress, a user
 //   enrolled nowhere, an admin) whose setup state the reads and the refusals depend on and no row changes, and one
-//   writer per write row (a learner enrolled in P, or a second admin) whose state only that row changes, so no row
+//   writer per row that saves (a learner enrolled in P, or a second admin) whose state only that row changes, so no row
 //   depends on another's writes or order; owned fixtures: course P with two ordered chapters, a lesson with an exercise, a
 //   lesson filed under another course's chapter and a lesson with no chapter; course Q, whose lessons X and Z are
 //   filed under P's chapters while their course_id is Q; course E with one lesson and no chapter; an empty course; a
@@ -32,13 +32,14 @@ let learner: MintedSession;
 let other: MintedSession;
 let plain: MintedSession;
 let admin: MintedSession;
-// One per write row: each starts with no progress, and only its row writes.
+// Each starts with no progress. Only its own row writes; `exercise` is refused in both of its rows.
 const writer = {} as Record<
-  "quiz" | "refusedQuiz" | "repeat" | "named" | "sequence" | "admin",
+  "exercise" | "repeat" | "named" | "sequence" | "admin",
   MintedSession
 >;
 
 type Fixture = { id: number; slug: string };
+let questionId: number;
 const course = {} as Record<"p" | "q" | "e" | "empty" | "paid", Fixture>;
 const lesson = {} as Record<
   "l1" | "l2" | "l3" | "y" | "loose" | "x" | "z" | "q1" | "e1" | "r1",
@@ -126,7 +127,7 @@ beforeAll(async () => {
   await add("r1", course.paid.id, null, 1);
   const question = scope.label("TM-U13 question l1");
   await scope.reserve("exercises", { question });
-  await insert("exercises", {
+  questionId = await insert("exercises", {
     lesson_id: lesson.l1.id,
     question,
     option_a: "a",
@@ -173,8 +174,7 @@ beforeAll(async () => {
   // The writers: learners enrolled in P with no progress, and an admin enrolled nowhere. Each reserves the progress
   // rows its row may write.
   const targets = {
-    quiz: ids("l1"),
-    refusedQuiz: ids("l2"),
+    exercise: ids("l1", "l2"),
     repeat: ids("l2"),
     named: ids("l3"),
     sequence: ids("l1", "l2", "l3", "y"),
@@ -191,6 +191,10 @@ beforeAll(async () => {
     });
     await own("user_progress", writer[key], "lesson_id", [...lessons]);
   }
+  await scope.reserve("quiz_answers", {
+    user_id: writer.sequence.userId,
+    exercise_id: questionId,
+  });
   writer.admin = await sessions.mint("progress-writer-admin");
   await scope.acquire("profiles", writer.admin.userId, ["role"], {
     role: "user",
@@ -229,13 +233,9 @@ const REFUSALS: Record<number, { message: string; statusCode: number }> = {
   401: { message: "Unauthorized", statusCode: 401 },
   403: { message: "Forbidden", statusCode: 403 },
   404: { message: "Not Found", statusCode: 404 },
-  409: { message: "Conflict", statusCode: 409 },
 };
 
-async function expectRefusal(
-  response: Response,
-  status: 401 | 403 | 404 | 409,
-) {
+async function expectRefusal(response: Response, status: 401 | 403 | 404) {
   expect(response.status).toBe(status);
   expect(await response.json()).toEqual(REFUSALS[status]);
 }
@@ -451,7 +451,7 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
       { lessonId: lesson.l2.id, via: "exercise" },
       { lessonId: String(lesson.l2.id), via: "lesson" },
       { lessonId: 0, via: "lesson" },
-      { lessonId: 1.5, via: "quiz" },
+      { lessonId: 1.5, via: "lesson" },
     ])
       await expect400(await write(learner, body), JSON.stringify(body));
     await expectRefusal(
@@ -485,8 +485,8 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
     expect(await progressOf(learner)).toEqual(before);
   });
 
-  it("[AC3] completing a lesson that has exercises saves nothing and reports them; the quiz saves it", async () => {
-    const caller = writer.quiz;
+  it("[AC3] completing a lesson that has exercises saves nothing and reports them", async () => {
+    const caller = writer.exercise;
     expect(await progressOf(caller), "the row's own writer").toEqual([]);
     const lessonWrite = await write(caller, {
       lessonId: lesson.l1.id,
@@ -498,23 +498,16 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
       hasExercise: true,
     });
     expect(await progressOf(caller)).toEqual([]);
-
-    const quizWrite = await write(caller, {
-      lessonId: lesson.l1.id,
-      via: "quiz",
-    });
-    expect(quizWrite.status).toBe(200);
-    expect(await quizWrite.json()).toEqual({ saved: true, hasExercise: true });
-    expect(await progressOf(caller)).toEqual(ids("l1"));
   });
 
-  it("[AC3] the quiz path is 409 for a lesson without exercises and writes nothing", async () => {
-    const caller = writer.refusedQuiz;
+  it("[TM-U15 AC11] the retired quiz path is 400 and writes nothing, with exercises or without", async () => {
+    const caller = writer.exercise;
     expect(await progressOf(caller), "the row's own writer").toEqual([]);
-    await expectRefusal(
-      await write(caller, { lessonId: lesson.l2.id, via: "quiz" }),
-      409,
-    );
+    for (const key of ["l1", "l2"] as const)
+      await expect400(
+        await write(caller, { lessonId: lesson[key].id, via: "quiz" }),
+        key,
+      );
     expect(await progressOf(caller)).toEqual([]);
   });
 
@@ -571,8 +564,14 @@ describe("POST /api/learn/progress (AC3, AC4, unit decision 1)", () => {
     expect(
       await (await get(progressPath(course.p.slug), caller)).json(),
     ).toEqual({ completedLessonIds: [], allowedLesson: pick("l1") });
+    // L1 has a question, so its completion comes from grading it.
+    const graded = await fetch(`${api.url}/api/learn/quiz/answer`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...bearer(caller) },
+      body: JSON.stringify({ exerciseId: questionId, answer: "a" }),
+    });
+    expect(await graded.json()).toEqual({ correct: true, completed: true });
     for (const body of [
-      { lessonId: lesson.l1.id, via: "quiz" },
       { lessonId: lesson.l2.id, via: "lesson" },
       { lessonId: lesson.l3.id, via: "lesson" },
     ])

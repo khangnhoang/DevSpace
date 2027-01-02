@@ -62,25 +62,23 @@ describe("progress schemas (TM-U13)", () => {
     expect(learnProgressQuery.safeParse({ course: "" }).success).toBe(false);
   });
 
-  it.each(["lesson", "quiz"] as const)(
-    "accepts a completion through the %s path",
-    (via) => {
-      expect(progressWrite.parse({ lessonId: 12, via })).toEqual({
-        lessonId: 12,
-        via,
-      });
-    },
-  );
+  it("accepts a completion through the lesson path", () => {
+    expect(progressWrite.parse({ lessonId: 12, via: "lesson" })).toEqual({
+      lessonId: 12,
+      via: "lesson",
+    });
+  });
 
-  it("refuses a missing, non-integer or non-positive lesson id and an unknown path", () => {
+  it("refuses a missing, non-integer or non-positive lesson id and any other path, the retired quiz one included", () => {
     for (const input of [
       {},
       { via: "lesson" },
       { lessonId: 12 },
       { lessonId: "12", via: "lesson" },
       { lessonId: 0, via: "lesson" },
-      { lessonId: -1, via: "quiz" },
-      { lessonId: 1.5, via: "quiz" },
+      { lessonId: -1, via: "lesson" },
+      { lessonId: 1.5, via: "lesson" },
+      { lessonId: 12, via: "quiz" },
       { lessonId: 12, via: "exercise" },
       { lessonId: 12, via: null },
     ]) {

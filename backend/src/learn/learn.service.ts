@@ -111,7 +111,7 @@ export class LearnService {
 
   // Chapters and their lessons in the order of the page: chapter order, then lesson order with nulls last, then
   // creation. Lessons nest by chapter_id as before, but the exercise marker needs the lesson's own course_id to be
-  // the authorized course (G8): the exercises policy authorizes on that column, and this role bypasses RLS.
+  // the authorized course (G8): access to exercises follows that column, and this role bypasses RLS.
   private async outline(db: Db, courseId: number): Promise<OutlineChapter[]> {
     const rows = await db
       .select({
@@ -387,15 +387,10 @@ export class LearnService {
   }
 
   // A completion (TM-U13, unit decision 1): the lesson is looked up (404), its own course_id is the course the caller
-  // must be enrolled in or administer (403), and the user is the session's (G1). `lesson` saves only a lesson without
-  // exercises and reports the exercises otherwise, as checkAndSaveProgress did; `quiz` saves only a lesson with
-  // exercises (409 otherwise), ungraded until TM-U15 replaces it (TM-P6). The insert conflicts on (user_id, lesson_id),
-  // so a repeat saves nothing new and still answers saved (G2).
-  async recordProgress(
-    userId: string,
-    lessonId: number,
-    via: "lesson" | "quiz",
-  ) {
+  // must be enrolled in or administer (403), and the user is the session's (G1). It saves only a lesson without
+  // exercises and reports the exercises otherwise: gradeAnswer alone completes those (TM-U15). The insert conflicts on
+  // (user_id, lesson_id), so a repeat saves nothing new and still answers saved (G2).
+  async recordProgress(userId: string, lessonId: number) {
     return this.guarded("learn progress write", async (db) => {
       const [lesson] = await db
         .select({ courseId: lessons.courseId })
@@ -415,8 +410,7 @@ export class LearnService {
         .where(eq(exercises.lessonId, lessonId))
         .limit(1);
       const hasExercise = exercise.length > 0;
-      if (via === "lesson" && hasExercise) return { saved: false, hasExercise };
-      if (via === "quiz" && !hasExercise) throw new ConflictException();
+      if (hasExercise) return { saved: false, hasExercise };
       // Plain SQL: the query builder would list every column with DEFAULT, and this role inserts only the two it names.
       await db.execute(
         sql`insert into public.user_progress (user_id, lesson_id)

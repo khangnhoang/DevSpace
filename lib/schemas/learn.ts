@@ -17,11 +17,12 @@ export type LearnLessonQuery = z.output<typeof learnLessonQuery>;
 // GET /api/learn/progress (TM-U13): the course of the sidebar and the lesson page.
 export const learnProgressQuery = learnOutlineQuery;
 
-// POST /api/learn/progress (TM-U13). `lesson` is the complete button of a lesson without exercises, `quiz` the end of a
-// lesson's quiz. The user is the session's and the lesson's course is read from the database: any other key is stripped.
+// POST /api/learn/progress (TM-U13): the complete button of a lesson without exercises. A lesson with exercises is
+// completed only by grading its quiz (TM-U15), so `lesson` is the one path. The user is the session's and the lesson's
+// course is read from the database: any other key is stripped.
 export const progressWrite = z.object({
   lessonId: z.number().int().positive(),
-  via: z.enum(["lesson", "quiz"]),
+  via: z.literal("lesson"),
 });
 
 // POST /api/learn/quiz/answer (TM-U15): one answer to one question. The lesson and its course are read from the database

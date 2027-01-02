@@ -159,8 +159,8 @@ beforeAll(async () => {
     order_index: 2,
     video_url: VIDEO,
   });
-  // Filed under this course's chapter, owned by seed course 1, and holding an exercise: the exercises policy
-  // authorizes on the lesson's course_id, so the API must not report its exercise (G8).
+  // Filed under this course's chapter, owned by seed course 1, and holding an exercise: access follows the
+  // lesson's course_id, so the API must not report its exercise (G8).
   const crossId = await lesson("cross", {
     course_id: 1,
     chapter_id: later,

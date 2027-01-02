@@ -2,8 +2,8 @@
 // Goal: per-user data (enrollments, payments, notes, progress, notifications) is visible and writable only by
 //   its owner, and payments and notifications cannot be forged by a learner. Since TM-U13 AC12 a client enrolls and
 //   records progress only through the API: anon and authenticated hold no privilege on user_progress, and
-//   authenticated reads only enrollments.user_id and course_id, which the exercises, reviews and comments policies
-//   need (content.test.ts C4/C5, community.test.ts R1/R2 and R26/R28 run those policies after the restriction).
+//   authenticated reads only enrollments.user_id and course_id, which the reviews and comments insert policies need
+//   (community.test.ts R1/R2 and R26/R28 run those policies after the restriction).
 //   Since TM-U14 AC11 notes are reached only through the API too: anon and authenticated hold no privilege on notes.
 // Layer: rls (local Supabase stack, requests through the API as each actor).
 // Subject: baseline policies on enrollments, payments, notes, user_progress and notifications.

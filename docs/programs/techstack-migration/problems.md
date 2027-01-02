@@ -13,6 +13,7 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Evidence: Legacy P7; severity Low; discovery-era Planned: techstack-migration (out of scope for `infrastructure`, its plan section 7); preserved from docs/programs/security-hotfix/problems.md at baseline ddcefd0 (discovery 2026-10-21; later discoveries retain their dates above).
 - Direction: Handle in techstack-migration, outside infrastructure (its historical plan section 7); H2-1 fixed only the learn/quiz/layout paths. TM-U5 moved the `/learn` layout, lesson and quiz page reads and the finish page's gate to the API (CP3, local); the course detail, home and reviews reads moved in TM-U4.
 - Update (2026-12-08, TM-U13 CP3, local): the `/learn` layout and lesson page read the caller's progress through the API (`lib/learn.server.ts`), and the enrollment, progress writes, course page state and profile dashboard go through server actions that call the API (`app/action/enroll.ts`, `progress.ts`, `my-courses.ts`).
+- Update (2027-01-02, TM-U15 PR 1, live): the quiz page reads its questions through the API in the caller's session and the unused `getExerciseByLesson` is gone (PR 108). `app/admin/courses/page.tsx` still reads through the anon client (`getAdminCourseData`).
 - Exit condition: Remaining server reads use the intended caller context under the migration contract.
 
 ### TM-P2: Auth flow migration follow-up
@@ -57,6 +58,7 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Problem: Quiz results are not stored (no table), the UI does not mark a quiz as completed like a lesson; re-entering means starting over.
 - Evidence: Legacy P20; severity Medium; discovery-era Planned: future-features; preserved from docs/programs/security-hotfix/problems.md at baseline ddcefd0 (discovery 2026-10-21; later discoveries retain their dates above).
 - Direction: Retain as future-feature work for quiz persistence/completion; handle server grading with TM-P7.
+- Update (2027-01-02, TM-U15 PR 1, live): each answer is stored, and the quiz resumes and shows a completed state with a redo on re-entry (PR 108; manual row 2 passed on production). The entry closes with TM-P7 at the end of the TM-U15 rollout.
 - Exit condition: Quiz results persist and completion remains visible on re-entry.
 
 ### TM-P7: Quiz answers are sent to the client
@@ -65,6 +67,7 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Problem: The quiz is graded on the client, an enrolled user receives `correct_answer` in the payload.
 - Evidence: Legacy P26; severity Low; discovery-era Planned: with P20 (grade on the server); preserved from docs/programs/security-hotfix/problems.md at baseline ddcefd0 (discovery 2026-10-21; later discoveries retain their dates above).
 - Direction: Handle with TM-P6; grade on the server rather than exposing correct_answer to the enrolled client.
+- Update (2027-01-02, TM-U15): PR 1 is live, so the API grades and the quiz payload holds no answer (PR 108). Two doors stay open, both closed locally in CP3: an enrolled learner can select `exercises.correct_answer` through the Data API until `20270102133833_tm_u15_close_exercise_access` is applied to hosted, and `POST /api/learn/progress` accepts an ungraded `via: "quiz"` until PR 2 is live.
 - Exit condition: Grading happens on the server and the client payload does not disclose correct answers before grading.
 
 ### TM-P8: a signed-in user can open /login and sign in as another account
@@ -142,6 +145,7 @@ Every entry below moved here on 2026-11-08 (Owner decision 5 in the plan) with i
 - Problem: TM-U13 leaves `authenticated` a `SELECT (user_id, course_id)` on `enrollments`, because three `to authenticated` policies read those columns as the calling learner: `exercises` select, `reviews` insert and `comments` insert, until the Direction below holds. Revoking it would make those paths fail with `permission denied for table enrollments`.
 - Evidence: `supabase/migrations/20261021185249_h2_1b_restrict_reads.sql:32-42`, `20261031073938_h2_2a_community_write_integrity.sql:11-16`, `20261106174213_se_u4_comment_integrity.sql:20-30`.
 - Direction: the unit after which no policy that any live `authenticated` Data API call evaluates reads `enrollments` revokes the grant. The `exercises` policy is also evaluated for an admin (the admin editor reads `exercises` through the Data API until TM-U8), and its `is_admin()` branch does not remove the privilege check on `enrollments`, so that unit proves the policies no longer reference `enrollments` and that the admin editor still reads exercises.
+- Update (2027-01-02, TM-U15 CP3, local): `20270102133833_tm_u15_close_exercise_access` replaces the `exercises` policy with one that reads only `is_admin()`, and the `rls` rows show the admin editor's reads and writes still pass. Once it is applied to hosted, the `reviews` insert and `comments` insert policies are the two that still need the grant.
 - Exit condition: `authenticated` holds no privilege on `enrollments`, proven by an `rls` row, with the admin exercise read still passing.
 
 ### TM-P21: P3, P4 and T5 are unproven on production

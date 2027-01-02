@@ -38,7 +38,7 @@ export async function completeLesson(
           headers: { "content-type": "application/json" },
           body: JSON.stringify(parsed.data),
         }),
-      progressWriteAnswer(parsed.data.via),
+      progressWriteAnswer,
       200,
       unstable_rethrow,
     ),
